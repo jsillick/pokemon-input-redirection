@@ -25,6 +25,22 @@
 #define KEY_LINES       (20u)  // Only used if many packets are waiting.
 #define KEY_LAST_LINE   (165u) // So we never run in the VBlank. The game updates its graphics there.
 #define VBLANK_LINES    (6u)   // If the game doesn't read its buttons often enough.
+#define MENU_LINES      (100u) // The game is paused so there is more time than usual.
+#define MENU_DELAY      (30u)  // Frames. So pressing HOME twice by accident doesn't leave the game.
+#define MENU_TIMEOUT    (180u) // Frames. Don't open the menu much later than expected. Saving takes 60.
+#define TWICE_FRAMES    (120u)
+#define POWER_FRAMES    (10u)
+
+#define REG_SOUNDVOL    (*(vu8*)0x04000500)
+#define REG_I2CDATA     (*(vu8*)0x04004500)
+#define REG_I2CCNT      (*(vu8*)0x04004501)
+#define REG_WIFIIRQ     (*(vu16*)0x04808010)
+#define PM_CONTROL      (0u)
+#define PM_POWER_OFF    BIT(6)
+#define MCU_DEVICE      (0x4Au)
+
+#define IGM_ACCESSIBLE  BIT(9)         // valueBits of nds-bootstrap.
+#define OPEN_MENU       (0x4C4D4749u)  // "IGML"
 
 void run(uint32_t lines);
 
@@ -81,6 +97,11 @@ const u32 g_hostStatusSize = sizeof(g_hostStatus);
 static DsrHostConfig g_config;
 static bool g_worked = false;
 static u32 g_lostFailures; // Value of g_shared.failures when the connection was lost.
+
+static u32 g_homeCount, g_homeFrame, g_powerCount;
+static u32 g_powerFrame;   // When we asked to turn off the console. 0: Not.
+static u32 g_menuFrame;    // When HOME was pressed to open the in-game menu. 0: Not.
+static bool g_wantHome, g_wantPower;
 
 static void readRegs(WifiRegs *const out)
 {
@@ -183,6 +204,169 @@ static void patchTouch(void)
 	dsrTpPatch();
 }
 
+static bool spiBusy(void)
+{
+	return (REG_SPICNT & (SPI_BUSY | BIT(11))) != 0;
+}
+
+static u8 accessPm(const u8 reg, const u8 val)
+{
+	REG_SPICNT = BIT(15) | BIT(11) | 2; // Enable, hold chip select, power management chip, 1 MHz.
+	spi(reg);
+	REG_SPICNT = BIT(15) | 2;
+	return spi(val);
+}
+
+static void setPowerOff(const bool off)
+{
+	const u16 spiBak = REG_SPICNT;
+	const u8 val = accessPm(PM_CONTROL | BIT(7), 0) & ~PM_POWER_OFF;
+	accessPm(PM_CONTROL, (off ? val | PM_POWER_OFF : val));
+	REG_SPICNT = spiBak;
+}
+
+// The delay is needed for the MCU. Same as in libnds.
+static void i2cWait(void)
+{
+	while(REG_I2CCNT & BIT(7));
+	for(vu32 i = 0; i < 0x180; i++);
+}
+
+static bool i2cSend(const u8 val, const u8 cnt)
+{
+	i2cWait();
+	REG_I2CDATA = val;
+	REG_I2CCNT  = cnt;
+	while(REG_I2CCNT & BIT(7));
+	return (REG_I2CCNT & BIT(4)) != 0;
+}
+
+static void writeMcu(const u8 reg, const u8 val)
+{
+	for(u32 i = 0; i < 8; i++)
+	{
+		if(i2cSend(MCU_DEVICE, 0xC2) && i2cSend(reg, 0xC0))
+		{
+			const bool ok = i2cSend(val, 0xC0);
+			i2cWait();
+			REG_I2CCNT = 0xC5;
+			if(ok) return;
+		}
+		else REG_I2CCNT = 0xC5;
+	}
+}
+
+// Without a title to start the console returns to the HOME Menu.
+static void leaveToHome(void)
+{
+	REG_SOUNDVOL = 0;
+	REG_IME = 0;
+	if(*(vu32*)0x02000300 == 0x434E4C54) *(vu32*)0x02000300 = 0; // "TLNC"
+	writeMcu(0x12, 1);
+	writeMcu(0x70, 1);
+	writeMcu(0x11, 1);
+	while(1);
+}
+
+static vu32* sharedAddr(void)
+{
+	return (vu32*)((valueBits & isSdk5) ? 0x02FFFA0C : 0x027FFA0C);
+}
+
+// Also does what was asked for as soon as the game has finished saving.
+static void checkHomePower(const bool inMenu, const u32 menuFrames)
+{
+	if(g_powerFrame != 0 && dsrFrame - g_powerFrame >= POWER_FRAMES && !spiBusy())
+	{
+		setPowerOff(false); // Still running.
+		g_powerFrame = 0;
+	}
+	if(g_hostStatus.state != RUNNING) return;
+
+	if(g_shared.power != g_powerCount && g_powerFrame == 0) g_wantPower = true;
+	g_powerCount = g_shared.power;
+
+	if(g_shared.home != g_homeCount)
+	{
+		g_homeCount = g_shared.home;
+		if(inMenu)                                       g_wantHome = menuFrames >= MENU_DELAY;
+		else if(*g_config.valueBits & IGM_ACCESSIBLE)    g_menuFrame = dsrFrame;
+		else if(g_homeFrame != 0 && dsrFrame - g_homeFrame <= TWICE_FRAMES) g_wantHome = true;
+		g_homeFrame = dsrFrame;
+	}
+
+	if(*g_config.saveTimer != 0 || spiBusy()) return;
+	if(g_wantPower)
+	{
+		// The 3DS closes the game and shows its own dialog.
+		g_wantPower  = false;
+		g_powerFrame = dsrFrame;
+		setPowerOff(true);
+	}
+	else if(g_wantHome) leaveToHome();
+}
+
+// nds-bootstrap looks at this in its own VBlank handler in the next frame. It may have to wait for the SD card.
+static void openMenu(void)
+{
+	if(g_menuFrame == 0 || *g_config.saveTimer != 0) return;
+
+	vu32 *const request = &sharedAddr()[5];
+	if(dsrFrame - g_menuFrame < MENU_TIMEOUT && REG_WIFIIRQ == 0) *request = OPEN_MENU;
+	else
+	{
+		if(*request == OPEN_MENU) *request = 0;
+		g_menuFrame = 0;
+	}
+}
+
+static void lostConnection(void)
+{
+	g_lostFailures = g_shared.failures;
+	g_hostStatus.state = CONNECTING;
+}
+
+static void updateMenuStatus(void)
+{
+	u32 ip = 0, status = 0;
+	if(g_hostStatus.state == CONNECTING)   status = 1;
+	else if(g_hostStatus.state == OFF)     status = 3;
+	else if(g_hostStatus.state == RUNNING)
+	{
+		status = 2;
+		for(u32 i = 0; i < 4; i++) ip |= (u32)g_shared.ip[i]<<(i * 8);
+	}
+	g_config.menu->status[0] = (ip & 0xFFFF)<<8;
+	g_config.menu->status[1] = (ip>>16)<<8 | status<<24;
+}
+
+static void connect(void);
+
+// Called by the in-game menu once per frame because there are no interrupts.
+static uint32_t menuFrame(const uint32_t first)
+{
+	static u32 frames;
+	if(first)
+	{
+		frames = 0;
+		g_menuFrame = 0;
+	}
+	if(frames < MENU_DELAY) frames++;
+
+	dsrFrame++;
+	if(*g_config.saveTimer > 0 && ++*g_config.saveTimer == 60) *g_config.saveTimer = 0;
+	if(g_hostStatus.state == CONNECTING) connect();
+	else if(g_hostStatus.state == RUNNING)
+	{
+		runCore(MENU_LINES);
+		if(!g_shared.connected) lostConnection();
+	}
+	checkHomePower(true, frames);
+	updateMenuStatus();
+
+	return (g_hostStatus.state == RUNNING ? g_shared.pressed & 0xFFF : 0);
+}
+
 static u32 dsrTouched(void)
 {
 	return g_hostStatus.state == RUNNING ? g_shared.touch : 0;
@@ -198,6 +382,24 @@ static void updateStatus(void)
 	memcpy(g_hostStatus.wl, &dsrWl, sizeof(g_hostStatus.wl));
 	memcpy(g_hostStatus.keys, &dsrKeys, sizeof(g_hostStatus.keys));
 	memcpy(g_hostStatus.tp, &dsrTp, sizeof(g_hostStatus.tp));
+}
+
+// Never stop the game completely. It may show an error if the ARM7 doesn't answer for some seconds. Also called while
+// waiting for the next try. The core returns immediately then.
+static void connect(void)
+{
+	run(CONNECT_LINES);
+	if(g_shared.connected)
+	{
+		g_worked = true;
+		g_hostStatus.state   = RUNNING;
+		g_hostStatus.lastRun = dsrFrame;
+	}
+	else if(g_worked)
+	{
+		if(g_shared.failures - g_lostFailures >= RECONNECT_TRIES) g_hostStatus.state = OFF;
+	}
+	else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= 2) g_hostStatus.state = OFF;
 }
 
 static void newVblank(void)
@@ -220,23 +422,10 @@ static void newVblank(void)
 			g_hostStatus.state = CONNECTING;
 			break;
 
-		// Also while waiting for the next try. The core returns immediately then.
-		// Never stop the game completely. It may show an error if the ARM7 doesn't answer for some seconds.
 		case CONNECTING:
 			dsrWlCheck();
 			dsrTpCheck();
-			run(CONNECT_LINES);
-			if(g_shared.connected)
-			{
-				g_worked = true;
-				g_hostStatus.state   = RUNNING;
-				g_hostStatus.lastRun = dsrFrame;
-			}
-			else if(g_worked)
-			{
-				if(g_shared.failures - g_lostFailures >= RECONNECT_TRIES) g_hostStatus.state = OFF;
-			}
-			else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= 2) g_hostStatus.state = OFF;
+			connect();
 			break;
 
 		case RUNNING:
@@ -248,13 +437,11 @@ static void newVblank(void)
 				g_hostStatus.vblankRuns++;
 			}
 			// For example after the HOME Menu dialog of the 3DS. It stops everything here, including us.
-			if(!g_shared.connected)
-			{
-				g_lostFailures = g_shared.failures;
-				g_hostStatus.state = CONNECTING;
-			}
+			if(!g_shared.connected) lostConnection();
 			break;
 	}
+	checkHomePower(false, 0);
+	openMenu();
 	updateStatus();
 }
 
@@ -287,4 +474,5 @@ void hostInit(DsrHostConfig *const config)
 
 	config->newVblank = newVblank;
 	config->newKeys   = newKeys;
+	config->menu->frame = menuFrame;
 }

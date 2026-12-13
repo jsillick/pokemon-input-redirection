@@ -23,9 +23,9 @@ Tested on a New Nintendo 2DS XL with games started from the SD card:
 Limits:
 - **The wireless features of DS games don't work at all**, neither local nor online. See [below](#wireless-features-of-ds-games).
 - It connects about 5 seconds after the game starts. If the connection is lost, it connects again by itself, usually within a few seconds. It gives up after about 7 minutes without success, or if the first connection fails.
-- Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons and touch work. HOME and POWER on the remote don't work in DSi mode yet. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
+- Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons and touch work. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
-- In DS mode, HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote. HOME again goes to the HOME Menu of the 3DS. The menu also shows the address for your app. Some games don't allow the in-game menu, there HOME must be pressed twice. POWER does the same as the button of the console: The 3DS closes the game and offers to turn off or go to the HOME Menu. **Progress that isn't saved is lost.** The remote can't use the dialogs of the 3DS because everything in DS mode is paused while they are open. It connects again afterwards.
+- HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote. HOME again goes to the HOME Menu of the 3DS. The menu also shows the address for your app. Some games don't allow the in-game menu, there HOME must be pressed twice. POWER does the same as the button of the console: The 3DS closes the game and offers to turn off or go to the HOME Menu. **Progress that isn't saved is lost.** The remote can't use the dialogs of the 3DS because the game and remote input are paused while they are open. It connects again afterwards.
 
 ### Wireless features of DS games
 

@@ -27,6 +27,14 @@ if [ -f "$HOST" ]; then
 		python3 tests/rom_map_test.py $RETAIL/bootloaderi/source/arm7/main.arm7.c $RETAIL/common/include/locations.h "$OUT"
 	fi
 fi
+# HOME, POWER and the in-game menu in DSi mode.
+C=core/source/arm7/host.c
+grep '^#define [A-Z_]* *\((\|BIT(\)' $C | grep -v REG_ > "$OUT/host.inc"
+for f in "static void checkHomePower" "static void openMenu" "static void lostConnection" "static void updateMenuStatus" "static void connect" "static uint32_t menuFrame"; do
+	sed -n "/^$f(.*[^;]\$/,/^}/p" $C
+done > "$OUT/host2.inc"
+gcc -g -fsanitize=address,undefined -std=gnu11 -w -Icore/include -Iinclude -I"$OUT" -idirafter /usr/include -o "$OUT/host" tests/host_test.c
+"$OUT/host"
 # The files for patching the game exist twice: for DS mode in nds-bootstrap and for DSi mode here.
 if [ -f "$HOST" ]; then
 	for f in wl keys touch; do cmp core/source/arm7/ds_remote_$f.h "$(dirname "$HOST")/ds_remote_$f.h"; done

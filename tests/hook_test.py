@@ -14,4 +14,7 @@ assert w(arm) & 0xFF7FF000 == 0xE51FC000 and h(thumb) & 0xFF00 == 0x4B00
 l1, l2 = arm + 8 + (w(arm) & 0xFFF) * (1 if w(arm) >> 23 & 1 else -1), ((thumb + 4) & ~3) + (h(thumb) & 0xFF) * 4
 assert w(l1) == w(l2) == syms['patchKeyInputs'] | 1 or w(l1) == w(l2) == syms['patchKeyInputs']
 assert l1 != l2 and w(base + 6 * 4) == 0 # intr_vblank_orig_return
+# The menu and the save timer are only in these versions of the card engine. Must match cardengineArm7Patches.
+assert w(patches + 20 * 4) & ~1 == syms['reset'] & ~1
+assert w(patches + 21 * 4) == syms['remoteMenu'] and w(patches + 22 * 4) == syms['saveTimer']
 print('DSi mode hooks OK')
