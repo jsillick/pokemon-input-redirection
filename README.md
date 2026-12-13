@@ -14,7 +14,8 @@ Tested on a New Nintendo 2DS XL with games started from the SD card:
 
 | Game | Buttons and stick | Touch |
 |---|---|---|
-| Pokémon Diamond, Platinum | Works | Not tested |
+| Pokémon Diamond | Works | Works |
+| Pokémon Platinum | Works | Not tested |
 | Pokémon SoulSilver | Works | Works |
 | Pokémon Black | Works | Works |
 
