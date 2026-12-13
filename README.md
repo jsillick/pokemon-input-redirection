@@ -66,7 +66,7 @@ Good to know:
 
 Both Luma3DS and open_agb_firm use the same `GBAREMOTE.BIN` in the root of the SD card. It contains the program, your network and the Wi-Fi firmware, so nothing else is needed. The limits for networks are the same as for DS games, but you choose the networks when you make the file. The stick works as the D-pad.
 
-**Luma3DS:** Start InputRedirection in Rosalina's miscellaneous options before you start the game. About 5 seconds after the start of the game it begins to connect, then the bottom screen shows the address for your app or what went wrong. HOME and POWER on the remote do the same as the buttons of the console, and the remote also works in the dialog that HOME opens. `wifi.ini` and `wifi_fw.bin` of the older branch `agb-remote-input` are not used anymore.
+**Luma3DS:** Start InputRedirection in Rosalina's miscellaneous options before you start the game. About 5 seconds after the start of the game it begins to connect, then the bottom screen shows the address for your app or what went wrong. HOME and POWER on the remote do the same as the buttons of the console, and the remote also works in the dialog that HOME opens. `wifi.ini` and `wifi_fw.bin` of older versions are not used anymore.
 
 **open_agb_firm:** It connects before the game starts and shows the address. If that fails, the game starts without remote input. POWER on the remote turns off the console, like its own button. HOME does nothing.
 
@@ -138,7 +138,7 @@ Do this again each time you make the files. The router may still decide differen
 
 ## Credits
 
-- The Wi-Fi code comes from the GBA remote input in [jsillick/Luma3DS](https://github.com/jsillick/Luma3DS) (older branch `agb-remote-input`), and before that from [jsillick/open_agb_firm](https://github.com/jsillick/open_agb_firm).
+- The Wi-Fi code comes from the GBA remote input in [jsillick/Luma3DS](https://github.com/jsillick/Luma3DS), and before that from [jsillick/open_agb_firm](https://github.com/jsillick/open_agb_firm/tree/remote-input) (branch `remote-input`).
 - [DSiWifi](https://github.com/shinyquagsire23/dsiwifi) by Max Thomas: startup of the Wi-Fi chip, message and command formats.
 - [libn3ds](https://github.com/profi200/libn3ds) by profi200: SDIO controller code.
 - [Luma3DS](https://github.com/LumaTeam/Luma3DS) by Aurora Wright, TuxSH and contributors: helper files and the InputRedirection format.
