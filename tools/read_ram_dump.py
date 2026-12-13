@@ -14,7 +14,7 @@ def read(addr, size):
     return data
 
 magic, start, end, run, shared, host_magic, init, status, size = struct.unpack('<9I', read(CORE, 36))
-if magic != 0x31525344 or host_magic != 0x31485344: sys.exit('Remote input was not loaded.')
+if magic != 0x31525344 or host_magic not in (0x31485344, 0x32485344): sys.exit('Remote input was not loaded.')
 
 s = struct.unpack(f'<{size // 4}I', read(status, size))
 names = ('frame', 'state', 'networks', 'key calls', 'last run', 'VBlank runs', 'connect frames', 'controller changes')

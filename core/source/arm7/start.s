@@ -8,7 +8,7 @@
     .word __run_end__
     .word run
     .word g_shared
-    .word 0x31485344
+    .word 0x32485344 @ DSR_HOST_MAGIC
     .word hostInit
     .word g_hostStatus
     .word g_hostStatusSize

@@ -35,6 +35,9 @@ for f in "static void checkHomePower" "static void openMenu" "static void lostCo
 done > "$OUT/host2.inc"
 gcc -g -fsanitize=address,undefined -std=gnu11 -w -Icore/include -Iinclude -I"$OUT" -idirafter /usr/include -o "$OUT/host" tests/host_test.c
 "$OUT/host"
+# nds-bootstrap only accepts the core if its header has the version from ds_remote.h.
+python3 tests/header_test.py core/bin/core_3ds.bin include/ds_remote.h
+if [ -f "$HOST" ]; then cmp include/ds_remote.h "$(dirname "$HOST")/ds_remote.h"; fi
 # The files for patching the game exist twice: for DS mode in nds-bootstrap and for DSi mode here.
 if [ -f "$HOST" ]; then
 	for f in wl keys touch; do cmp core/source/arm7/ds_remote_$f.h "$(dirname "$HOST")/ds_remote_$f.h"; done
