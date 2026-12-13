@@ -70,6 +70,11 @@ void coPoll(void)
 	if(g_host.getTicks() - g_startTicks >= g_budget) coYield();
 }
 
+void coWait(void)
+{
+	coPoll();
+}
+
 void coBlock(const bool block)
 {
 	(void)block; // Only the ARM7 needs this.

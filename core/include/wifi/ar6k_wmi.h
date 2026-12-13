@@ -56,6 +56,9 @@ const u8* AR6K_wmiGetMac(void);
 // Listens on all channels. numAps is the array size on input and number of found APs on output.
 u32 AR6K_wmiScan(Ar6kAp *const aps, u32 *const numAps);
 
+// The same for only one channel (in MHz).
+u32 AR6K_wmiScanChannel(const u16 channel, Ar6kAp *const aps, u32 *const numAps);
+
 typedef enum
 {
 	AR6K_PACKET_OTHER        = 0u, // Nothing important.

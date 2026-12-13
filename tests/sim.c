@@ -23,7 +23,13 @@ static unsigned g_polls;
 static bool simBlocking = false;
 void coBlock(const bool block) { simBlocking = block; }
 void coYield(void) { g_shared.frames++; }
+void coWait(void);
 void coPoll(void) { if(++g_polls % 40 == 0) coYield(); }
+#ifdef __ARM11__
+void coWait(void) { coPoll(); }
+#else
+void coWait(void) { g_polls++; const u32 s = wifiGetStatus()->step; if(s == WIFI_STEP_MSG1 || s == WIFI_STEP_MSG3) coPoll(); else coYield(); }
+#endif
 u32 getMs(void) { return g_shared.frames * 67 / 4; }
 void TIMER_sleepMs(const u32 ms) { const u32 s = getMs(); do coYield(); while(getMs() - s < ms); }
 void TIMER_sleepUs(const u32 us) { TIMER_sleepMs(us / 1000); }
@@ -150,6 +156,7 @@ static void dhcp(const u8 *req, u8 type)
 	static const u8 all[4] = {255, 255, 255, 255}, bc[6] = {255, 255, 255, 255, 255, 255};
 	udp(ROUTER, all, bc, 67, 68, d, sizeof(d), false);
 }
+static u32 disconnects, boots;
 static bool arpAnswers; static u32 questions;
 static void fromHost(const u8 *f)
 {
@@ -190,7 +197,8 @@ static void fromHost(const u8 *f)
 				for(int i = 0; i < 32; i++) apNonce[i] = i * 3; eapol(0x008A, 1, apNonce, NULL, 0); break;
 			}
 			case 0x16: if(s != 53) FAIL("key size %u", s); keysSet++; if(memcmp(d + 14, d[4] == 0 ? ptk + 32 : gtk, 16) != 0) FAIL("wrong key %d", d[4]); if(d[4] != 0 && d[2] != gtkIndex) FAIL("key index %d", d[2]); if(groupReplies != 0 && d[4] == 0) FAIL("pairwise key set again"); break;
-			case 0x03: case 0x04: case 0x05: case 0x08: case 0x0D: case 0x12: case 0x2E: case 0x3D: case 0x41: case 0x47: break;
+			case 0x03: disconnects++; { const u8 r[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 3}; event(0x1003, r, 9); } break;
+			case 0x04: case 0x05: case 0x08: case 0x0D: case 0x12: case 0x2E: case 0x3D: case 0x41: case 0x47: break;
 			default: FAIL("command %X", id);
 		}
 		return;
@@ -252,7 +260,7 @@ static void bmi(void)
 	{
 		if(hostInterest[0] != 2 || hostInterest[0x6C / 4] != 128) FAIL("host interest");
 		if(lzWant != 0 && (!lzDone || lzPos != lzWant || hostInterest[0x18 / 4] != 0x53FE18 || memcmp(&chipRam[0x1FE18], "DATA", 4) != 0)) FAIL("firmware incomplete");
-		stubRan = lzDone = false; running = true; hostInterest[0] = appHost; hostInterest[0x58 / 4] = 1; hostInterest[0x54 / 4] = 0x52F000; appVersion = 0;
+		boots++; stubRan = lzDone = false; running = true; hostInterest[0] = appHost; hostInterest[0x58 / 4] = 1; hostInterest[0x54 / 4] = 0x52F000; appVersion = 0;
 		qHead = qTail = 0; keysSet = 0; const u16 r[3] = {1, 8, 2048}; credits = 0; frame(0, r, 6);
 	}
 }
@@ -367,7 +375,14 @@ int main(void)
 	connectOk();                            // Chip already running like after the 3DS side used it.
 	const u8 dis[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 2}; input(0xFFE, 0x2000000, 0x800800, false); step(1); event(0x1003, dis, 9);
 	coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED); CHECK(inputRedirectionGetPressed() == 0); CHECK(wifiGetIp() == NULL);
-	connectOk();
+	u32 oldBoots = boots, oldFrames = g_shared.frames; connectOk();
+#ifndef __ARM11__
+	CHECK(boots == oldBoots && g_shared.frames - oldFrames < 150); // Without starting the chip again. The simulated one is slow.
+#endif
+	// The network is gone for a while.
+	event(0x1003, dis, 9); coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED);
+	g_shared.networks[1].ssid[0] = 'h'; CHECK(wifiStart() == WIFI_ERR_NOT_FOUND); g_shared.networks[1].ssid[0] = 'H';
+	oldBoots = boots; connectOk(); CHECK(boots == oldBoots + 1);
 	// Group key changes. The router repeats the message if our reply gets lost.
 	int keys = keysSet; newGroupKey(3, 2, 'A'); step(2); CHECK(groupReplies == 1 && keysSet == keys + 1);
 	newGroupKey(4, 2, 'A'); step(2); CHECK(groupReplies == 2 && keysSet == keys + 1); // Must not set the same key again.
@@ -388,7 +403,10 @@ int main(void)
 	arpAnswers = false; step(60 * 7); CHECK(questions >= 2); arpAnswers = true; step(60 * 5); // Some lost packets.
 	arpAnswers = false; u32 lost = 0, lostRes = 0; while(lostRes == 0 && lost < 2000) { coYield(); lostRes = wifiUpdate(17); lost++; }
 	printf("lost: res %u after %u frames\n", lostRes, lost); CHECK(lostRes == WIFI_ERR_LOST && lost > 60 * 4 && lost < 60 * 12); CHECK(wifiGetIp() == NULL);
-	arpAnswers = true; groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; connectOk(); step(60 * 20);
+	arpAnswers = true; groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; oldBoots = boots; connectOk(); step(60 * 20);
+#ifndef __ARM11__
+	CHECK(boots == oldBoots);
+#endif
 	groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; wifiStop(); CHECK(wifiGetIp() == NULL);
 	// With firmware upload.
 	setFirmware(); connectOk(); wifiStop();

@@ -432,6 +432,15 @@ u32 AR6K_wmiScan(Ar6kAp *const aps, u32 *const numAps)
 	return setBssFilter(BSS_FILTER_NONE);
 }
 
+u32 AR6K_wmiScanChannel(const u16 channel, Ar6kAp *const aps, u32 *const numAps)
+{
+	const u32 maxAps = *numAps;
+	*numAps = 0;
+	TRY(scanChannel(channel, aps, maxAps, numAps));
+
+	return setBssFilter(BSS_FILTER_NONE);
+}
+
 static u32 sendCmd8(const u16 id, const u8 val)
 {
 	return sendCmd(id, &val, 1);

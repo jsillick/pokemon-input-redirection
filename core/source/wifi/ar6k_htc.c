@@ -122,7 +122,7 @@ u32 AR6K_htcReceive(Ar6kPacket *const packet, const u32 timeoutMs)
 		if(valid & 1) break;
 		if(getMs() - start >= timeoutMs) return AR6K_ERR_TIMEOUT;
 
-		coPoll();
+		coWait();
 	}
 
 	// Get the size from the first 4 bytes without taking them out of the mailbox.

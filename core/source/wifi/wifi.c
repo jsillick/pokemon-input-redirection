@@ -43,6 +43,8 @@ static Wpa g_wpa = {0};
 static WifiStatus g_status = {0};
 static bool g_running = false;
 static u32 g_sendError = 0;
+static bool g_chipReady = false; // Only the connection was lost. The chip still works.
+static u16 g_lastChannel = 0;
 
 
 
@@ -79,11 +81,13 @@ static const DsrNetwork* findNetwork(const Ar6kAp *const ap)
 	return NULL;
 }
 
-static u32 findAp(Ar6kAp *const ap, const DsrNetwork **const networkOut)
+// Channel 0: All.
+static u32 findAp(const u16 channel, Ar6kAp *const ap, const DsrNetwork **const networkOut)
 {
 	static Ar6kAp aps[MAX_APS];
 	u32 numAps = MAX_APS;
-	TRY(AR6K_wmiScan(aps, &numAps));
+	if(channel != 0) TRY(AR6K_wmiScanChannel(channel, aps, &numAps));
+	else             TRY(AR6K_wmiScan(aps, &numAps));
 
 	// Strongest usable one we have a key for.
 	u32 res = WIFI_ERR_NOT_FOUND;
@@ -184,13 +188,18 @@ u32 wifiReceive(Ar6kEthPacket *const packet, const u32 timeoutMs)
 	return 0;
 }
 
-u32 wifiConnect(void)
+// Looks for the network on the given channel first if it's not 0.
+static u32 connectFrom(const u16 channel)
 {
 	memset(&g_status, 0, sizeof(g_status));
 	g_status.step = WIFI_STEP_SCAN;
 	Ar6kAp ap = {0};
 	const DsrNetwork *network = NULL;
-	TRY(findAp(&ap, &network));
+	u32 found = WIFI_ERR_NOT_FOUND;
+	if(channel != 0) found = findAp(channel, &ap, &network);
+	if(found == WIFI_ERR_NOT_FOUND || found == WIFI_ERR_SECURITY) found = findAp(0, &ap, &network);
+	TRY(found);
+	g_lastChannel    = ap.channel;
 	g_status.channel = ap.channel;
 	g_status.snr     = ap.snr;
 
@@ -216,6 +225,11 @@ u32 wifiConnect(void)
 	return AR6K_ERR_TIMEOUT;
 }
 
+u32 wifiConnect(void)
+{
+	return connectFrom(0);
+}
+
 void wifiDisconnect(void)
 {
 	if(AR6K_wmiDisconnect() != 0) return;
@@ -239,7 +253,8 @@ const WifiStatus* wifiGetStatus(void)
 
 static void turnOff(void)
 {
-	g_running = false;
+	g_running   = false;
+	g_chipReady = false;
 	inputRedirectionReset(); // Prevents stuck buttons.
 	AR6K_powerOff();
 }
@@ -307,9 +322,19 @@ static u32 startAll(void)
 	return wifiStartNetwork();
 }
 
+// Much faster than starting the chip again and doesn't stop the host.
+static u32 reconnect(void)
+{
+	g_chipReady = false;
+	// Otherwise the chip keeps trying to connect by itself.
+	wifiDisconnect();
+	TRY(connectFrom(g_lastChannel));
+	return wifiStartNetwork();
+}
+
 u32 wifiStart(void)
 {
-	const u32 res = startAll();
+	const u32 res = (g_chipReady ? reconnect() : startAll());
 	if(res != 0)
 	{
 		// Nothing to disconnect if the chip didn't start or wifiUpdate() already turned it off.
@@ -347,6 +372,15 @@ u32 wifiUpdate(const u32 ms)
 		res = g_sendError;
 		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
 	}
+#ifndef __ARM11__ // It waits too long before the next try. Nobody would empty the mailbox of the chip.
+	if(res == WIFI_ERR_DISCONNECTED || res == WIFI_ERR_LOST)
+	{
+		g_running   = false;
+		g_chipReady = true; // The next wifiStart() only has to connect.
+		inputRedirectionReset();
+		return res;
+	}
+#endif
 	if(res != 0) turnOff(); // Don't wait for a broken connection.
 
 	return res;
@@ -354,6 +388,7 @@ u32 wifiUpdate(const u32 ms)
 
 void wifiStop(void)
 {
+	if(g_chipReady) turnOff();
 	if(!g_running) return;
 
 	wifiDisconnect();

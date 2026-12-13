@@ -21,7 +21,8 @@
 
 void coSwitch(void **oldSp, void *newSp);
 
-#define CONNECT_LINES  (190u) // Of 263. The rest is for the host.
+#define CONNECT_LINES  (190u) // Of 263 for the key exchange. The rest is for the host.
+#define SLOW_LINES     (100u) // For everything else before we are connected. More would disturb the sound of the game.
 
 DsrShared g_shared = {0};
 
@@ -87,6 +88,19 @@ void coPoll(void)
 {
 	if(g_blocking)                         countFrames();
 	else if(elapsedLines() >= g_budget) coYield();
+}
+
+// The key exchange is slow with few lines and the router repeats its messages after a short time.
+static bool isUrgent(void)
+{
+	const WifiStep step = wifiGetStatus()->step;
+	return step == WIFI_STEP_MSG1 || step == WIFI_STEP_MSG3;
+}
+
+void coWait(void)
+{
+	if(g_blocking || g_shared.connected || isUrgent()) coPoll();
+	else                                               coYield(); // Leave the time to the game.
 }
 
 u32 getMs(void)
@@ -169,7 +183,7 @@ static void coMain(void)
 	u32 variant = 0;
 	bool worked = false;
 	// After losing the connection. The game gets slower during each try, so wait longer each time.
-	static const u8 retrySeconds[5] = {1, 5, 15, 30, 60};
+	static const u8 retrySeconds[5] = {0, 5, 15, 30, 60};
 	u32 retries = 0;
 	if(!isConfigured()) g_shared.error = DSR_ERR_NO_CONFIG;
 
@@ -239,8 +253,9 @@ void run(uint32_t lines)
 	lines &= 0xFFFF;
 
 	g_startLine = REG_VCOUNT;
-	// The key exchange is slow with few lines and the router repeats its messages after a short time.
-	g_budget    = (g_shared.connected || lines > CONNECT_LINES ? lines : CONNECT_LINES);
+	if(g_shared.connected) g_budget = lines;
+	else if(isUrgent())    g_budget = (lines > CONNECT_LINES ? lines : CONNECT_LINES);
+	else                   g_budget = SLOW_LINES;
 	g_shared.frames += frames;
 
 	const bool first = g_sp == NULL;

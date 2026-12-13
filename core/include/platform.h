@@ -16,9 +16,13 @@ void coYield(void);
 // Same but only if our time for this frame is used up. Must be called regularly by everything that takes long.
 void coPoll(void);
 
-// Until the end of the block nothing yields, so the host has to wait.
+// Call this instead if there is nothing to do until the chip has something for us.
+void coWait(void);
+
 // Test only.
 DsrTry* curTry(void);
+
+// Until the end of the block nothing yields, so the host has to wait.
 void coBlock(const bool block);
 
 // In steps of one frame.
