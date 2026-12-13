@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "types.h"
+#include "ds_remote.h"
+
+extern DsrShared g_shared;
+
+// Gives control back to the host until the next frame.
+void coYield(void);
+
+// Same but only if our time for this frame is used up. Must be called regularly by everything that takes long.
+void coPoll(void);
+
+// Until the end of the block nothing yields, so the host has to wait.
+// Test only.
+DsrTry* curTry(void);
+void coBlock(const bool block);
+
+// In steps of one frame.
+u32 getMs(void);
+
+// These always wait at least until the next frame. Except in a block, where they are precise.
+void TIMER_sleepMs(const u32 ms);
+void TIMER_sleepUs(const u32 us);
+
+u32 PRNG_GetRand0(void);
+u32 PRNG_GetRand1(void);

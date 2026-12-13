@@ -1,0 +1,7 @@
+build/
+bin/
+test/arm9/data/
+*.elf
+*.nds
+*.cia
+logs/

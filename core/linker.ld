@@ -1,0 +1,18 @@
+OUTPUT_FORMAT("elf32-littlearm", "elf32-bigarm", "elf32-littlearm")
+OUTPUT_ARCH(arm)
+ENTRY(run)
+
+/* __run_start__ comes from the Makefile. */
+SECTIONS
+{
+    . = __run_start__;
+
+    .header : { KEEP(*(.header)) }
+    .text   : { *(.text*) *(.glue_7*) *(.v4_bx) . = ALIGN(4); }
+    .rodata : { *(.rodata*) . = ALIGN(4); }
+    .data   : { *(.data*) . = ALIGN(4); }
+    .bss (NOLOAD) : ALIGN(8) { *(.bss*) *(COMMON) . = ALIGN(8); }
+    __run_end__ = .;
+
+    /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) }
+}
