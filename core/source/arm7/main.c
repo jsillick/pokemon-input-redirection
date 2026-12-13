@@ -21,8 +21,9 @@
 
 void coSwitch(void **oldSp, void *newSp);
 
-#define CONNECT_LINES  (190u) // Of 263 for the key exchange. The rest is for the host.
-#define SLOW_LINES     (100u) // For everything else before we are connected. More would disturb the sound of the game.
+// Per frame before we are connected. The sound of most games is updated every 82 lines so never stop it for longer.
+#define CONNECT_LINES  (64u)
+#define URGENT_LINES   (190u) // For the key exchange if it failed before. The router repeats its messages after a short time.
 
 DsrShared g_shared = {0};
 
@@ -90,11 +91,17 @@ void coPoll(void)
 	else if(elapsedLines() >= g_budget) coYield();
 }
 
-// The key exchange is slow with few lines and the router repeats its messages after a short time.
-static bool isUrgent(void)
+static bool g_keysFailed = false;
+
+static bool isKeyExchange(void)
 {
 	const WifiStep step = wifiGetStatus()->step;
 	return step == WIFI_STEP_MSG1 || step == WIFI_STEP_MSG3;
+}
+
+static bool isUrgent(void)
+{
+	return g_keysFailed && isKeyExchange();
 }
 
 void coWait(void)
@@ -224,6 +231,7 @@ static void coMain(void)
 		coBlock(false);
 
 		// Keep the state for debugging. wifiStart() and wifiUpdate() already turned everything off.
+		if(isKeyExchange()) g_keysFailed = true;
 		g_shared.error     = res;
 		g_shared.errorStep = wifiGetStatus()->step;
 		curTry()->error = res;
@@ -254,8 +262,8 @@ void run(uint32_t lines)
 
 	g_startLine = REG_VCOUNT;
 	if(g_shared.connected) g_budget = lines;
-	else if(isUrgent())    g_budget = (lines > CONNECT_LINES ? lines : CONNECT_LINES);
-	else                   g_budget = SLOW_LINES;
+	else                   g_budget = (isUrgent() ? URGENT_LINES : CONNECT_LINES);
+	const bool keys = isKeyExchange();
 	g_shared.frames += frames;
 
 	const bool first = g_sp == NULL;
@@ -286,5 +294,6 @@ void run(uint32_t lines)
 
 	const u32 used = elapsedLines();
 	g_shared.lines = used;
+	if(keys) g_shared.keyLines += used;
 	if(!first && used > g_shared.maxLines) g_shared.maxLines = used;
 }

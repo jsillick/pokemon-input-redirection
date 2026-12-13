@@ -177,9 +177,14 @@ static u8 gfMul(u8 a, u8 b)
 	return res;
 }
 
-// Calculating the tables is fast enough for the few blocks we decrypt.
-static void aesMakeSbox(u8 sbox[256], u8 inverse[256])
+static u8 g_sbox[256], g_inverse[256];
+static u32 g_mixTable[256]; // Inverse column mix of the first byte of a column.
+
+void aesPrepare(void)
 {
+	static bool done = false;
+	if(done) return;
+
 	u8 p = 1, q = 1;
 	do
 	{
@@ -189,15 +194,22 @@ static void aesMakeSbox(u8 sbox[256], u8 inverse[256])
 
 		const u32 tmp = q * 0x101u;
 		const u8 val = (tmp ^ tmp>>4 ^ tmp>>5 ^ tmp>>6 ^ tmp>>7) ^ 0x63;
-		sbox[p] = val;
-		inverse[val] = p;
+		g_sbox[p] = val;
+		g_inverse[val] = p;
 	} while(p != 1);
 
-	sbox[0] = 0x63;
-	inverse[0x63] = 0;
+	g_sbox[0] = 0x63;
+	g_inverse[0x63] = 0;
+
+	for(u32 i = 0; i < 256; i++)
+	{
+		coPoll();
+		g_mixTable[i] = gfMul(i, 14) | (u32)gfMul(i, 9)<<8 | (u32)gfMul(i, 13)<<16 | (u32)gfMul(i, 11)<<24;
+	}
+	done = true;
 }
 
-static void aesExpandKey(const u8 key[16], const u8 sbox[256], u8 keys[176])
+static void aesExpandKey(const u8 key[16], u8 keys[176])
 {
 	memcpy(keys, key, 16);
 	u8 rcon = 1;
@@ -208,17 +220,17 @@ static void aesExpandKey(const u8 key[16], const u8 sbox[256], u8 keys[176])
 		if(i % 16 == 0)
 		{
 			const u8 first = tmp[0];
-			tmp[0] = sbox[tmp[1]] ^ rcon;
-			tmp[1] = sbox[tmp[2]];
-			tmp[2] = sbox[tmp[3]];
-			tmp[3] = sbox[first];
+			tmp[0] = g_sbox[tmp[1]] ^ rcon;
+			tmp[1] = g_sbox[tmp[2]];
+			tmp[2] = g_sbox[tmp[3]];
+			tmp[3] = g_sbox[first];
 			rcon = gfMul(rcon, 2);
 		}
 		for(u32 j = 0; j < 4; j++) keys[i + j] = keys[i - 16 + j] ^ tmp[j];
 	}
 }
 
-static void aesDecryptBlock(const u8 keys[176], const u8 inverse[256], u8 block[16])
+static void aesDecryptBlock(const u8 keys[176], u8 block[16])
 {
 	for(u32 i = 0; i < 16; i++) block[i] ^= keys[160 + i];
 
@@ -227,17 +239,15 @@ static void aesDecryptBlock(const u8 keys[176], const u8 inverse[256], u8 block[
 		coPoll();
 		// Inverse row shift and substitution.
 		u8 tmp[16];
-		for(u32 i = 0; i < 16; i++) tmp[(i + i % 4 * 4) % 16] = inverse[block[i]];
+		for(u32 i = 0; i < 16; i++) tmp[(i + i % 4 * 4) % 16] = g_inverse[block[i]];
 		for(u32 i = 0; i < 16; i++) block[i] = tmp[i] ^ keys[round * 16 + i];
 		if(round == 0) break;
 
 		for(u32 i = 0; i < 16; i += 4)
 		{
-			u8 col[4];
-			memcpy(col, &block[i], 4);
-			for(u32 j = 0; j < 4; j++)
-				block[i + j] = gfMul(col[j], 14) ^ gfMul(col[(j + 1) % 4], 11) ^
-				               gfMul(col[(j + 2) % 4], 13) ^ gfMul(col[(j + 3) % 4], 9);
+			const u32 col = g_mixTable[block[i]] ^ rol(g_mixTable[block[i + 1]], 8) ^
+			                rol(g_mixTable[block[i + 2]], 16) ^ rol(g_mixTable[block[i + 3]], 24);
+			for(u32 j = 0; j < 4; j++) block[i + j] = col>>(8 * j);
 		}
 	}
 }
@@ -246,9 +256,9 @@ bool aesUnwrap(const u8 key[16], const u8 *const in, const u32 size, u8 *const o
 {
 	if(size < 24 || size % 8 != 0) return false;
 
-	u8 sbox[256], inverse[256], keys[176];
-	aesMakeSbox(sbox, inverse);
-	aesExpandKey(key, sbox, keys);
+	u8 keys[176];
+	aesPrepare();
+	aesExpandKey(key, keys);
 
 	const u32 n = size / 8 - 1;
 	u8 block[16];
@@ -262,7 +272,7 @@ bool aesUnwrap(const u8 key[16], const u8 *const in, const u32 size, u8 *const o
 			const u32 t = n * j + i;
 			for(u32 k = 0; k < 4; k++) block[4 + k] ^= t>>(24 - k * 8);
 			memcpy(&block[8], &out[(i - 1) * 8], 8);
-			aesDecryptBlock(keys, inverse, block);
+			aesDecryptBlock(keys, block);
 			memcpy(&out[(i - 1) * 8], &block[8], 8);
 		}
 	}

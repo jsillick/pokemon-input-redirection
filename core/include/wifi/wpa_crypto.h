@@ -37,6 +37,9 @@ void hmacSha1(const void *const key, const u32 keySize, const void *const data, 
 void wpaPrf(const void *const key, const u32 keySize, const char *const label,
             const void *const data, const u32 size, u8 *out, u32 outSize);
 
+// Calculates the tables for aesUnwrap(), which does it itself if needed. Call it before the key exchange to save time.
+void aesPrepare(void);
+
 // AES-128 key unwrap (RFC 3394). size is the wrapped size. out gets size - 8 bytes.
 // Returns false if the data is corrupted or the key is wrong.
 bool aesUnwrap(const u8 key[16], const u8 *const in, const u32 size, u8 *const out);

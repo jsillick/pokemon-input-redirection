@@ -203,6 +203,7 @@ static u32 connectFrom(const u16 channel)
 	g_status.channel = ap.channel;
 	g_status.snr     = ap.snr;
 
+	aesPrepare();
 	u8 nonce[32], ownIe[22];
 	makeNonce(nonce);
 	wpaMakeRsn(wpaParseRsn(ap.rsnIe).groupCipher, ownIe);
