@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+    Everything between the core and the game: Reads the network settings, connects after the start of the game and puts
+    the received buttons where the game reads them. Only used if the host has no space for this. In nds-bootstrap this is
+    the DSi mode. In DS mode it has its own version in ds_remote_host.h, with the same 3 files for patching the game.
+*/
+
+#include <string.h>
+#include "types.h"
+#include "platform.h"
+#include "drivers/tmio.h"
+
+#define REG_VCOUNT      (*(vu16*)0x04000006)
+#define REG_TIMER(n)    (*(vu16*)(0x04000100 + (n) * 4))
+#define REG_SPICNT      (*(vu16*)0x040001C0)
+#define REG_SPIDATA     (*(vu16*)0x040001C2)
+#define REG_IME         (*(vu32*)0x04000208)
+#define REG_GPIO_WIFI   (*(vu16*)0x04004C04)
+#define SPI_BUSY        BIT(7)
+
+#define START_FRAME     (300u) // The game has finished its startup checks by then.
+#define CONNECT_LINES   (200u) // Of 263. The rest is for the game.
+#define CONNECT_FRAMES  (900u)
+#define KEY_LINES       (20u)  // Only used if many packets are waiting.
+#define KEY_LAST_LINE   (165u) // So we never run in the VBlank. The game updates its graphics there.
+#define VBLANK_LINES    (6u)   // If the game doesn't read its buttons often enough.
+
+void run(uint32_t lines);
+
+// What the shared files expect from nds-bootstrap.
+#define isSdk5 BIT(13)
+static u32 valueBits;
+static struct { const void *arm9destination; } g_game;
+#define ndsHeader (&g_game)
+
+static u32 dsrFrame = 0;
+
+static int enterCriticalSection(void)
+{
+	const int old = REG_IME;
+	REG_IME = 0;
+	return old;
+}
+
+static void leaveCriticalSection(const int old)
+{
+	REG_IME = old;
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#include "ds_remote_wl.h"
+#include "ds_remote_keys.h"
+#include "ds_remote_touch.h"
+#pragma GCC diagnostic pop
+
+enum { WAITING, CONNECTING, RUNNING, OFF };
+
+typedef struct
+{
+	u32 portsel, clock, option, mask, gpio;
+} WifiRegs;
+
+// No network names, keys or addresses in here.
+struct
+{
+	u32 magic;
+	u32 frame, state;
+	u32 networks;     // Bits 0-2: Usable settings found.
+	u32 keyCalls, lastRun, vblankRuns, connectFrames;
+	u32 maskChanges;  // Somebody else has used the controller while we were running.
+	WifiRegs boot;    // Before the game has started.
+	WifiRegs start;   // After START_FRAME. Different if the game has started the Wi-Fi chip itself.
+	WifiRegs now;
+	u32 wl[9];        // See dsrWl.
+	u32 keys[4], tp[4];
+} g_hostStatus = {.magic = 0x54534844}; // "DHST"
+const u32 g_hostStatusSize = sizeof(g_hostStatus);
+
+static DsrHostConfig g_config;
+
+static void readRegs(WifiRegs *const out)
+{
+	const Tmio *const regs = getTmioRegs(0);
+	out->portsel = regs->sd_portsel;
+	out->clock   = regs->sd_clk_ctrl;
+	out->option  = regs->sd_option;
+	out->mask    = regs->sd_status_mask;
+	out->gpio    = REG_GPIO_WIFI;
+}
+
+static u8 spi(const u8 val)
+{
+	REG_SPIDATA = val;
+	while(REG_SPICNT & SPI_BUSY);
+	return REG_SPIDATA;
+}
+
+static void readNvram(const u32 addr, u8 *dst, u32 size)
+{
+	REG_SPICNT = BIT(15) | BIT(11) | BIT(8); // Enable, hold chip select, firmware chip, 4 MHz.
+	spi(3);
+	spi(addr>>16);
+	spi(addr>>8);
+	spi(addr);
+	while(size-- > 1) *dst++ = spi(0);
+	REG_SPICNT = BIT(15) | BIT(8);
+	*dst = spi(0);
+}
+
+static u16 crc16(const u8 *data, u32 size)
+{
+	u32 crc = 0;
+	while(size-- > 0)
+	{
+		crc ^= *data++;
+		for(u32 i = 0; i < 8; i++) crc = crc>>1 ^ (crc & 1 ? 0xA001 : 0);
+	}
+	return crc;
+}
+
+// Network settings of the console. 3 slots with the name and the finished WPA2 key.
+static void loadNetworks(void)
+{
+	const u16 spiBak = REG_SPICNT;
+	readNvram(0x36, dsrMac, 6);
+
+	u8 offset[2];
+	readNvram(0x20, offset, 2);
+	const u32 settings = (offset[0] | offset[1]<<8) * 8;
+
+	for(u32 i = 0; i < DSR_MAX_NETWORKS; i++)
+	{
+		static u8 slot[0x200];
+		readNvram(settings - 0x400 - (3 - i) * 0x200, slot, 0x200);
+
+		const u32 ssidSize = slot[0xE8] | slot[0xE9]<<8;
+		if(slot[0xE7] != 0xFF && ssidSize > 0 && ssidSize <= 32 && (slot[0x181] == 5 || slot[0x181] == 7)
+		&& crc16(slot, 0xFE) == (slot[0xFE] | slot[0xFF]<<8) && crc16(slot + 0x100, 0xFE) == (slot[0x1FE] | slot[0x1FF]<<8))
+		{
+			DsrNetwork *const network = &g_shared.networks[i];
+			memcpy(network->ssid, slot + 0x40, 32);
+			memcpy(network->pmk, slot + 0x100, 32);
+			network->ssidSize = ssidSize;
+			g_hostStatus.networks |= BIT(i);
+		}
+		memset(slot, 0, sizeof(slot));
+	}
+	REG_SPICNT = spiBak;
+}
+
+// Called before the start and again just before connecting. The core hashes this so it only has to be different each time.
+static void addRandom(void)
+{
+	const u32 base = (valueBits & isSdk5) ? 0x02FFFC00 : 0x027FFC00;
+	u32 val = 0x811C9DC5;
+	for(u32 i = 0; i < 16; i++)
+	{
+		val = (val ^ ((vu32*)base)[i]) * 0x01000193;                // Boot info.
+		val = (val ^ ((vu32*)(base + 0x1E8))[i & 1]) * 0x01000193;  // Start time.
+		val = (val ^ REG_VCOUNT ^ (u32)REG_TIMER(i & 3)<<16) * 0x01000193;
+		for(u32 j = 0; j < 64; j++) val = (val ^ ((const vu32*)0x037F8000)[i * 64 + j]) * 0x01000193;
+		g_shared.random[i] = (g_shared.random[i] ^ val) * 0x01000193 + i;
+	}
+}
+
+static void runCore(const u32 lines)
+{
+	const u32 frames = dsrFrame - g_hostStatus.lastRun;
+	g_hostStatus.lastRun = dsrFrame;
+	run(DSR_RUN(frames, lines));
+}
+
+static u32 dsrTouched(void)
+{
+	return g_hostStatus.state == RUNNING ? g_shared.touch : 0;
+}
+
+static void updateStatus(void)
+{
+	const u32 mask = g_hostStatus.now.mask;
+	readRegs(&g_hostStatus.now);
+	if(g_hostStatus.state == RUNNING && mask != g_hostStatus.now.mask) g_hostStatus.maskChanges++;
+
+	g_hostStatus.frame = dsrFrame;
+	memcpy(g_hostStatus.wl, &dsrWl, sizeof(g_hostStatus.wl));
+	memcpy(g_hostStatus.keys, &dsrKeys, sizeof(g_hostStatus.keys));
+	memcpy(g_hostStatus.tp, &dsrTp, sizeof(g_hostStatus.tp));
+}
+
+static void newVblank(void)
+{
+	g_config.vblank();
+
+	dsrFrame++;
+	dsrKeysVBlank();
+	dsrWlVBlank();
+	switch(g_hostStatus.state)
+	{
+		case WAITING:
+			if(dsrFrame < START_FRAME) break;
+			readRegs(&g_hostStatus.start);
+			addRandom();
+			// Before the core switches off the radio of the DS.
+			dsrWlPatch();
+			if(dsrWl.entry == 0) dsrWlScan(0x03000000, 0x03037000); // DSi WRAM, depends on the game.
+			dsrTpPatch();
+			g_hostStatus.state = CONNECTING;
+			break;
+
+		// Never stop the game completely. It may show an error if the ARM7 doesn't answer for some seconds.
+		case CONNECTING:
+			dsrWlCheck();
+			dsrTpCheck();
+			run(CONNECT_LINES);
+			if(g_shared.connected)
+			{
+				g_hostStatus.state   = RUNNING;
+				g_hostStatus.lastRun = dsrFrame;
+			}
+			else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= 2) g_hostStatus.state = OFF;
+			break;
+
+		case RUNNING:
+			dsrWlCheck();
+			dsrTpCheck();
+			if(dsrFrame - g_hostStatus.lastRun > 2)
+			{
+				runCore(VBLANK_LINES);
+				g_hostStatus.vblankRuns++;
+			}
+			// Connecting again would stop the game for too long.
+			if(!g_shared.connected) g_hostStatus.state = OFF;
+			break;
+	}
+	updateStatus();
+}
+
+// The original one writes both button registers for the game's ARM9 code: X and Y to extKeys, the others 0x30 before it.
+// 0 = pressed.
+static void newKeys(u16 *const extKeys, const u16 value)
+{
+	g_config.keys(extKeys, value);
+
+	g_hostStatus.keyCalls++;
+	if(g_hostStatus.state != RUNNING) return;
+
+	// Interrupts are handled one after the other so this can't happen while the core is already running.
+	if(REG_VCOUNT <= KEY_LAST_LINE) runCore(KEY_LINES);
+	const u32 pressed = g_shared.pressed;
+	dsrKeys.everPressed |= pressed;
+	*(vu16*)((u32)extKeys - 0x30) &= ~(pressed & 0x3FF);
+	*(vu16*)extKeys &= ~(pressed & 0xC00);
+}
+
+void hostInit(DsrHostConfig *const config)
+{
+	g_config = *config;
+	valueBits = config->sdk5 ? isSdk5 : 0;
+	g_game.arm9destination = config->arm9;
+
+	readRegs(&g_hostStatus.boot);
+	loadNetworks();
+	addRandom();
+
+	config->newVblank = newVblank;
+	config->newKeys   = newKeys;
+}

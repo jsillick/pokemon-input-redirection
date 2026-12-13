@@ -8,6 +8,10 @@
     .word __run_end__
     .word run
     .word g_shared
+    .word 0x31485344
+    .word hostInit
+    .word g_hostStatus
+    .word g_hostStatusSize
 
     .text
 @ void coSwitch(void **oldSp, void *newSp). Works in every CPU mode because it only touches the current stack.

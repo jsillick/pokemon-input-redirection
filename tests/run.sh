@@ -25,5 +25,13 @@ if [ -f "$HOST" ]; then
 		python3 tests/rom_map_test.py $RETAIL/bootloaderi/source/arm7/main.arm7.c $RETAIL/common/include/locations.h "$OUT"
 	fi
 fi
+# The files for patching the game exist twice: for DS mode in nds-bootstrap and for DSi mode here.
+if [ -f "$HOST" ]; then
+	for f in wl keys touch; do cmp core/source/arm7/ds_remote_$f.h "$(dirname "$HOST")/ds_remote_$f.h"; done
+	for e in arm7_twlsdk arm7_twlsdk3; do
+		ELF=$RETAIL/cardenginei/$e/build/cardenginei_$e.elf
+		if [ -f "$ELF" ] && [ -n "$DEVKITARM" ]; then python3 tests/hook_test.py "$ELF" "$DEVKITARM/bin/arm-none-eabi-nm" "$OUT"; fi
+	done
+fi
 python3 tests/gbaremote_test.py "$OUT"
 rm -r "$OUT"
