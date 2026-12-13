@@ -19,10 +19,33 @@ Tested on a New Nintendo 2DS XL with games started from the SD card:
 | Pokémon Black | Works | Works |
 
 Limits:
-- The game's own DS wireless doesn't work while this is running (trading, Union Room). Both need the same Wi-Fi hardware. The game is told that nobody is nearby.
+- **The wireless features of DS games don't work at all**, neither local nor online. See [below](#wireless-features-of-ds-games).
 - It connects once, about 5 seconds after the game starts. It doesn't connect again if the connection is lost.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
 - HOME and POWER on the remote (press twice) are new and haven't been tested on a console.
+
+### Wireless features of DS games
+
+Remote input and the game need the same Wi-Fi hardware, so only one of them can use it. While remote input is loaded, nothing that uses the DS wireless works. This includes:
+- Local multiplayer, trading and the Union Room
+- DS Download Play
+- Nintendo Wi-Fi Connection and its fan-made replacements
+
+Many games turn on the wireless without being asked and show an error if that fails. So we don't block them. Instead, we replace the function that the game's wireless library uses to talk to the hardware, and answer its requests ourselves:
+
+| The game wants to | It gets |
+|---|---|
+| Turn the wireless on or off, change settings | Success, but nothing happens |
+| Search for other consoles or access points | Nothing found, after about the normal time |
+| Connect to one | A timeout |
+| Host a session | Success, but nobody can see or join it |
+
+For the game this looks like nobody else is nearby. It should continue normally or show its usual message for this.
+
+Good to know:
+- This starts about 5 seconds after the game, when remote input is loaded. It stays this way until you close the game, **even if remote input can't connect or loses the connection**.
+- It only works if we recognize the wireless library of the game. If not, the game may show a communication error or disturb remote input.
+- To use the wireless features, remove or rename `DSREMOTE.BIN` on the SD card and start the game again.
 
 ### GBA games
 
