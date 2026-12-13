@@ -7,10 +7,12 @@ SECTIONS
 {
     . = __run_start__;
 
-    .header : { KEEP(*(.header)) }
+    /* .info must follow directly. The others are for starting without nds-bootstrap. */
+    .header : { KEEP(*(.header)) KEEP(*(.info)) *(.boot) . = ALIGN(4); }
     .text   : { *(.text*) *(.glue_7*) *(.v4_bx) . = ALIGN(4); }
     .rodata : { *(.rodata*) . = ALIGN(4); }
     .data   : { *(.data*) . = ALIGN(4); }
+    __data_end__ = .;
     .bss (NOLOAD) : ALIGN(8) { *(.bss*) *(COMMON) . = ALIGN(8); }
     __run_end__ = .;
 

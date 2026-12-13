@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
     Everything between the core and the game: Reads the network settings, connects after the start of the game and puts
-    the received buttons where the game reads them. Only used if the host has no space for this. In nds-bootstrap this is
-    the DSi mode. In DS mode it has its own version in ds_remote_host.h, with the same 3 files for patching the game.
+    the received buttons where the game reads them. Used if the game was started without nds-bootstrap (launcher.c) or if
+    the host has no space for this. In nds-bootstrap this is the DSi mode. In DS mode it has its own version in
+    ds_remote_host.h, with the same 3 files for patching the game.
 */
 
 #include <string.h>
 #include "types.h"
 #include "platform.h"
 #include "drivers/tmio.h"
+#include "launcher.h"
 
 #define REG_VCOUNT      (*(vu16*)0x04000006)
 #define REG_TIMER(n)    (*(vu16*)(0x04000100 + (n) * 4))
@@ -79,7 +81,7 @@ typedef struct
 } WifiRegs;
 
 // No network names, keys or addresses in here.
-struct
+typedef struct
 {
 	u32 magic;
 	u32 frame, state;
@@ -91,11 +93,14 @@ struct
 	WifiRegs now;
 	u32 wl[9];        // See dsrWl.
 	u32 keys[4], tp[4];
-} g_hostStatus = {.magic = 0x54534844}; // "DHST"
+} HostStatus;
+static_assert(sizeof(HostStatus) == HOST_STATUS_SIZE, "Error: HOST_STATUS_SIZE is wrong!");
+HostStatus g_hostStatus = {.magic = 0x54534844}; // "DHST"
 const u32 g_hostStatusSize = sizeof(g_hostStatus);
 
 static DsrHostConfig g_config;
 static bool g_worked = false;
+static bool g_dsMemory = false; // Started by launcher.c.
 static u32 g_lostFailures; // Value of g_shared.failures when the connection was lost.
 
 static u32 g_homeCount, g_homeFrame, g_powerCount;
@@ -199,9 +204,30 @@ static void runCore(const u32 lines)
 // exists in DSi mode. The game (or nds-bootstrap) decides which one is used.
 static void patchTouch(void)
 {
+	if(g_dsMemory)
+	{
+		dsrTpPatch();
+		return;
+	}
+
 	const bool twl = *(vu8*)0x02FFE1BF & BIT(0);
 	if(twl && (dsrTpScan(0x03000000, 0x03037000) || dsrTpScan(0x037C0000, 0x037F8000))) return;
 	dsrTpPatch();
+}
+
+// The additional memory of the DSi would only be a mirror here. Branches don't work in the copies.
+static void patchWireless(void)
+{
+	if(!g_dsMemory)
+	{
+		dsrWlPatch();
+		if(dsrWl.entry == 0) dsrWlScan(0x03000000, 0x03037000); // DSi WRAM, depends on the game.
+	}
+	else if(!dsrWlScan(0x037F8000, 0x0380F000))
+	{
+		if(valueBits & isSdk5) dsrWlScan(0x02FE0000, 0x02FFB000);
+		else                   dsrWlScan(0x027C0000, 0x027D8000);
+	}
 }
 
 static bool spiBusy(void)
@@ -416,8 +442,7 @@ static void newVblank(void)
 			readRegs(&g_hostStatus.start);
 			addRandom();
 			// Before the core switches off the radio of the DS.
-			dsrWlPatch();
-			if(dsrWl.entry == 0) dsrWlScan(0x03000000, 0x03037000); // DSi WRAM, depends on the game.
+			patchWireless();
 			patchTouch();
 			g_hostStatus.state = CONNECTING;
 			break;
@@ -460,6 +485,18 @@ static void newKeys(u16 *const extKeys, const u16 value)
 	dsrKeys.everPressed |= pressed;
 	*(vu16*)((u32)extKeys - 0x30) &= ~(pressed & 0x3FF);
 	*(vu16*)extKeys &= ~(pressed & 0xC00);
+}
+
+void hostUseLauncher(void)
+{
+	g_dsMemory = true;
+}
+
+u32 hostNetworks(void)
+{
+	u32 num = 0;
+	for(u32 i = 0; i < DSR_MAX_NETWORKS; i++) num += g_hostStatus.networks>>i & 1;
+	return num;
 }
 
 void hostInit(DsrHostConfig *const config)

@@ -22,7 +22,7 @@ set(ARM7 -mcpu=arm7tdmi -mthumb -mthumb-interwork)
 set(ARM11 -march=armv5t -marm -mfloat-abi=soft -mtp=soft -mno-unaligned-access -fPIE -fvisibility=hidden -D__ARM11__)
 
 file(MAKE_DIRECTORY "${BIN_DIR}")
-set_property(SOURCE source/arm7/start.s source/arm11/start.s PROPERTY COMPILE_OPTIONS -x assembler-with-cpp)
+set_property(SOURCE source/arm7/start.s source/arm7/launcher.s source/arm11/start.s PROPERTY COMPILE_OPTIONS -x assembler-with-cpp)
 
 # Makes bin/<name>.bin from the target of the same name.
 function(add_binary name script)
@@ -38,7 +38,7 @@ function(add_binary name script)
 	add_custom_target(${name}_bin ALL DEPENDS "${BIN_DIR}/${name}.bin")
 endfunction()
 
-add_library(core_arm7 OBJECT source/arm7/host.c source/arm7/main.c source/arm7/tmio.c source/arm7/start.s ${WIFI})
+add_library(core_arm7 OBJECT source/arm7/host.c source/arm7/launcher.c source/arm7/launcher.s source/arm7/main.c source/arm7/tmio.c source/arm7/start.s ${WIFI})
 target_include_directories(core_arm7 PRIVATE include ../include)
 target_compile_options(core_arm7 PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM7})
 foreach(variant "3ds 0x0DFCC000" "dsi 0x02D00000")
