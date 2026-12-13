@@ -20,6 +20,10 @@ if [ -f "$HOST" ]; then
 	gcc -g -fsanitize=address,undefined -std=gnu11 -w -Icore/include -Iinclude -I"$OUT" -idirafter /usr/include \
 		-o "$OUT/exit" tests/exit_test.c core/source/wifi/input_redirection.c
 	"$OUT/exit"
+	RETAIL=../nds-bootstrap/retail
+	if grep -q REMOTE_INPUT_LOCATION $RETAIL/common/include/locations.h; then
+		python3 tests/rom_map_test.py $RETAIL/bootloaderi/source/arm7/main.arm7.c $RETAIL/common/include/locations.h "$OUT"
+	fi
 fi
 python3 tests/gbaremote_test.py "$OUT"
 rm -r "$OUT"
