@@ -13,9 +13,10 @@ def read(addr, size):
     if len(data) != size: sys.exit('The dump is too small.')
     return data
 
-magic, start, end, run, shared, host_magic, init, status, size = struct.unpack('<9I', read(CORE, 36))
+magic, start, end, run, shared, host_magic, init, status, size_addr = struct.unpack('<9I', read(CORE, 36))
 if magic != 0x31525344 or host_magic not in (0x31485344, 0x32485344): sys.exit('Remote input was not loaded.')
 
+size, = struct.unpack('<I', read(size_addr, 4))
 s = struct.unpack(f'<{size // 4}I', read(status, size))
 names = ('frame', 'state', 'networks', 'key calls', 'last run', 'VBlank runs', 'connect frames', 'controller changes')
 print('state names: 0 waiting, 1 connecting, 2 running, 3 off')

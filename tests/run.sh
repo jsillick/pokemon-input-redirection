@@ -38,6 +38,11 @@ gcc -g -fsanitize=address,undefined -std=gnu11 -w -Icore/include -Iinclude -I"$O
 # nds-bootstrap only accepts the core if its header has the version from ds_remote.h.
 python3 tests/header_test.py core/bin/core_3ds.bin include/ds_remote.h
 if [ -f "$HOST" ]; then cmp include/ds_remote.h "$(dirname "$HOST")/ds_remote.h"; fi
+# Both must look at the same register before opening the menu.
+if [ -f "$HOST" ]; then
+	REG=$(sed -n 's/^#define[[:space:]]*REG_WIFIIRQ.*\(0x[0-9A-Fa-f]*\)).*/\1/p' $C)
+	[ -n "$REG" ] && grep -q "REG_WIFIIRQ.*$REG)" $RETAIL/cardenginei/arm7/source/cardengine.c
+fi
 # The files for patching the game exist twice: for DS mode in nds-bootstrap and for DSi mode here.
 if [ -f "$HOST" ]; then
 	for f in wl keys touch; do cmp core/source/arm7/ds_remote_$f.h "$(dirname "$HOST")/ds_remote_$f.h"; done

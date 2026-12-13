@@ -34,7 +34,7 @@
 #define REG_SOUNDVOL    (*(vu8*)0x04000500)
 #define REG_I2CDATA     (*(vu8*)0x04004500)
 #define REG_I2CCNT      (*(vu8*)0x04004501)
-#define REG_WIFIIRQ     (*(vu16*)0x04808010)
+#define REG_WIFIIRQ     (*(vu16*)0x04808012) // W_IE like in nds-bootstrap. W_IF may stay set after a soft reset.
 #define PM_CONTROL      (0u)
 #define PM_POWER_OFF    BIT(6)
 #define MCU_DEVICE      (0x4Au)

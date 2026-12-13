@@ -18,6 +18,7 @@
 #define STACK_PATTERN  (0x5AC3C35Au)
 #define RETRY_MS       (5000u)
 #define STABLE_MS      (60000u)
+#define RESTART_MS     (5000u)
 
 void coSwitch(void **oldSp, void *newSp);
 
@@ -207,6 +208,7 @@ static void coMain(void)
 		g_shared.numTries++;
 		memset(curTry(), 0, sizeof(DsrTry));
 		curTry()->variant = variant;
+		bool broken = false;
 		u32 res = wifiStart();
 		if(res == 0)
 		{
@@ -226,6 +228,8 @@ static void coMain(void)
 				last = now;
 			}
 			if(last - connected >= STABLE_MS) retries = 0;
+			// The chip doesn't answer anymore. Most likely a soft reset: The game has set up the hardware again.
+			broken = res != WIFI_ERR_DISCONNECTED && res != WIFI_ERR_LOST;
 		}
 
 		coBlock(false);
@@ -245,7 +249,8 @@ static void coMain(void)
 		g_shared.failures++;
 
 		u32 delay = RETRY_MS;
-		if(worked)
+		if(broken) delay = RESTART_MS; // Don't use the hardware before the game has finished its startup. Not counted.
+		else if(worked)
 		{
 			delay = retrySeconds[retries] * 1000u;
 			if(retries < sizeof(retrySeconds) - 1) retries++;
