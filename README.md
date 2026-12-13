@@ -18,11 +18,11 @@ Tested on a New Nintendo 2DS XL with games started from the SD card:
 | Pokémon Platinum | Works | Not tested |
 | Pokémon SoulSilver | Works | Works |
 | Pokémon Black | Works | Works |
+| Super Mario 64 DS | Works | Works |
 
 Limits:
 - **The wireless features of DS games don't work at all**, neither local nor online. See [below](#wireless-features-of-ds-games).
 - It connects once, about 5 seconds after the game starts. It doesn't connect again if the connection is lost.
-- Games smaller than about 28 MB are completely loaded into RAM. Remote input used to stay off for all of them. This is fixed, but hasn't been tested on a console yet.
 - Games with extra DSi features (such as Pokémon Black) work in DS mode. DSi mode is an experiment on this branch and hasn't been tested on a console. If it doesn't work, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
 - HOME and POWER on the remote (press twice) are new and haven't been tested on a console.
