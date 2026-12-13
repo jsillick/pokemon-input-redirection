@@ -1,7 +1,11 @@
 # usage: hook_test.py cardenginei_arm7_twlsdk.elf nm temp_dir
 # Finds the places changed by remote_input.c of nds-bootstrap in the real card engine, with the same steps.
-import struct, subprocess, sys
-elf, nm = sys.argv[1:3]; bin = sys.argv[3] + '/ce7.bin'
+import os, struct, subprocess, sys
+elf, nm = sys.argv[1:3]
+if not os.path.exists(elf):
+    print('Skipped: Build nds-bootstrap first')
+    sys.exit(77)
+bin = sys.argv[3] + '/ce7.bin'
 subprocess.run([nm.replace('nm', 'objcopy'), '-O', 'binary', elf, bin], check=True)
 d = open(bin, 'rb').read()
 syms = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run([nm, elf], capture_output=True, text=True, check=True).stdout.splitlines() if len(l.split()) == 3}

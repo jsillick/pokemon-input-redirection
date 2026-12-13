@@ -9,7 +9,7 @@ DsrShared g_shared;
 static u32 dsrFrame;
 #define DSR_TWICE_FRAMES 120
 typedef struct { u32 count, frame; } DsrButton;
-#include "twice.inc" // dsrPressedTwice() taken from the host by run.sh.
+#include "twice.inc" // dsrPressedTwice() taken from the host by extract.py.
 static DsrButton dsrHome;
 static u32 dsrPowerCount, dsrPowerFrame;
 static u8 pmReg = 0x0D;

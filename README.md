@@ -86,16 +86,19 @@ This creates `wifi_fw.bin`, which you need for the next section. It only reads f
 
 ## Building
 
-You need devkitARM, Python 3 and `wifi_fw.bin` from the section above. Build the program first:
+You need devkitARM, CMake 3.20 or newer, Python 3, a C compiler for your PC (GCC or Clang) and `wifi_fw.bin` from the section above. Build the program first:
 
 ```sh
-make -C core
+cmake -B build
+cmake --build build
 ```
+
+The programs are in `build/bin` then. If devkitPro is not in `/opt/devkitpro`, set the environment variable `DEVKITPRO` or add `-DDEVKITPRO=<folder>` to the first command.
 
 ### For DS games
 
 ```sh
-python3 tools/make_dsremote.py core/bin/core_3ds.bin wifi_fw.bin .
+python3 tools/make_dsremote.py build/bin/core_3ds.bin wifi_fw.bin .
 ```
 
 Then copy these to the root of the SD card:
@@ -109,7 +112,7 @@ If you update one of them, build the other one again too. In DSi mode nds-bootst
 ### For GBA games
 
 ```sh
-python3 tools/make_gbaremote.py core/bin/remote_arm11.bin wifi_fw.bin .
+python3 tools/make_gbaremote.py build/bin/remote_arm11.bin wifi_fw.bin .
 ```
 
 It asks for the name and password of your network. Use `--ssid` up to 3 times to add several. Then copy `GBAREMOTE.BIN` to the root of the SD card. **Anyone who has this file can join your network.** It contains the WPA2 key, but not the password itself.
@@ -132,8 +135,8 @@ Do this again each time you make the files. The router may still decide differen
 |---|---|
 | `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. `source/wifi` is shared, `source/arm7` is for DS games and `source/arm11` for GBA games. |
 | `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy) and `remote_input_arm11.h` for GBA games (the forks of Luma3DS and open_agb_firm have copies of both). |
-| `test` | Test program for the console without a game. Needs libnds, and another homebrew `.cia` as a template (`CIA_TEMPLATE`, see `tools/make_cia.py`). |
-| `tests` | Tests for the PC. Run `make -C core` and then `sh tests/run.sh`. It tests the Wi-Fi code against a simulated chip and router, connecting again, the buttons and menus, and the scripts. Some tests need the nds-bootstrap fork next to this folder, it tells you what it skipped. `tests/touch_test.py` needs code from a game, which isn't included. |
+| `test` | Test program for the console without a game. Needs libnds and libfat. Run `cmake -B build -DWIFI_FW=wifi_fw.bin` and then `cmake --build build --target test_program`. For a `.cia` add `-DCIA_TEMPLATE=<another homebrew .cia>` to the first command, see `tools/make_cia.py`. |
+| `tests` | Tests for the PC. Build as described [above](#building) and then run `ctest --test-dir build --output-on-failure`. They test the Wi-Fi code against a simulated chip and router, connecting again, the buttons and menus, and the scripts. Some need the nds-bootstrap fork next to this folder or in `-DNDS_BOOTSTRAP_DIR=<folder>`, without it they are listed as skipped. `tests/touch_test.py` needs code from a game, which isn't included. |
 | `tools` | Scripts that create the files for the SD card. |
 
 ## Credits

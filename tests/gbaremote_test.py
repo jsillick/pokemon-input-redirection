@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# usage: gbaremote_test.py folder_of_the_programs
 import os, struct, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
@@ -11,11 +12,7 @@ net = make_network('IEEE', 'password')
 assert net[32:64].hex() == 'f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e'
 assert net[:5] == b'IEEE\0' and net[64:] == b'\4\0\0\0'
 
-path = os.path.join(root, 'core/bin/remote_arm11.bin')
-if not os.path.exists(path):
-    print('GBAREMOTE.BIN test skipped, run make -C core first')
-    sys.exit()
-core = open(path, 'rb').read()
+core = open(os.path.join(sys.argv[1], 'remote_arm11.bin'), 'rb').read()
 fw = struct.pack('<I', 0x57463641) + bytes(range(101))
 out = make_file(core, fw, [net])
 magic, version, size, start, data = struct.unpack_from('<5I', out)
@@ -26,7 +23,7 @@ assert struct.unpack_from('<I', out, data + 204)[0] == len(fw) and out[data + 20
 changed = set_ip(out, '192.168.1.206')
 assert len(changed) == len(out) and set_ip(changed, '0.0.0.0') == out
 assert sum(a != b for a, b in zip(changed, out)) == 4 and bytes((192, 168, 1, 206)) in changed
-dsi = open(os.path.join(root, 'core/bin/core_3ds.bin'), 'rb').read()
+dsi = open(os.path.join(sys.argv[1], 'core_3ds.bin'), 'rb').read()
 assert set_ip(dsi, '10.0.0.1') != dsi
 for bad in (lambda: set_ip(fw, '10.0.0.1'), lambda: set_ip(out, '10.0.0'), lambda: make_file(out, fw, [net]), lambda: make_file(core, b'1234', [net]), lambda: make_network('a', 'short')):
     try: bad()

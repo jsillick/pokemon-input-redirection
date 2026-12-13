@@ -1,6 +1,6 @@
 # usage: touch_test.py ds_remote_touch.h code.bin address file_offset size
 # Shows where the touch hook would be installed in a game's ARM7 code. Uses the conditions from the real file.
-# Needs code from your own copy of the game, so it isn't part of run.sh.
+# Needs code from your own copy of the game, so it isn't part of the automatic tests.
 import re, struct, sys
 src = open(sys.argv[1]).read()
 body = src[src.index('static bool dsrTpPatchAt('):src.index('// In all known versions none')]

@@ -24,7 +24,7 @@ def make_file(core, firmware, networks):
         raise ValueError('The core is not valid.')
     magic, version, size, start, data_offset = HEADER.unpack_from(core)
     if magic != 0x31314952 or version != 1 or size != data_offset or len(core) > size:
-        raise ValueError('The core is not valid. Use core/bin/remote_arm11.bin')
+        raise ValueError('The core is not valid. Use build/bin/remote_arm11.bin')
     if firmware[:4] != b'A6FW':
         raise ValueError('wifi_fw.bin is not valid. See the README for how to make it.')
     if not 1 <= len(networks) <= MAX_NETWORKS:
@@ -39,7 +39,7 @@ def make_file(core, firmware, networks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('core', help='core/bin/remote_arm11.bin')
+    parser.add_argument('core', help='build/bin/remote_arm11.bin')
     parser.add_argument('firmware', help='wifi_fw.bin')
     parser.add_argument('out_dir')
     parser.add_argument('--ssid', action='append', help=f'network name, up to {MAX_NETWORKS} times. Asks if missing')

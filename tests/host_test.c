@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Native test of HOME, POWER and the in-game menu in DSi mode. run.sh takes the functions out of host.c.
+// Native test of HOME, POWER and the in-game menu in DSi mode. extract.py takes the functions out of host.c.
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>

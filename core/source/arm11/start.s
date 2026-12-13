@@ -42,7 +42,7 @@ _start:
     getAddr r2, __rel_end__
 relocLoop:
     cmp r1, r2
-    ldrlo r3, [r1], #8          @ Address and type. The Makefile checks that all have the same type.
+    ldrlo r3, [r1], #8          @ Address and type. CMake checks that all have the same type.
     ldrlo r12, [r4, r3]
     addlo r12, r12, r4
     strlo r12, [r4, r3]
