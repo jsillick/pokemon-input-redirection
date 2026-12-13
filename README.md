@@ -25,7 +25,7 @@ Limits:
 - It connects about 5 seconds after the game starts. If the connection is lost, it connects again by itself, usually within a few seconds. It gives up after about 7 minutes without success, or if the first connection fails.
 - Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons and touch work. HOME and POWER on the remote don't work in DSi mode yet. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
-- HOME and POWER on the remote (press twice) are new and haven't been tested on a console.
+- In DS mode, HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote. HOME again goes to the HOME Menu of the 3DS. Some games don't allow the in-game menu, there HOME must be pressed twice. POWER must always be pressed twice. The remote can't use the dialog that the HOME button of the console opens because everything in DS mode is paused while it's open. All of this is new and hasn't been tested on a console.
 
 ### Wireless features of DS games
 
