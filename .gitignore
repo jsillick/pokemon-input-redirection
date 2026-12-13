@@ -5,3 +5,9 @@ test/arm9/data/
 *.nds
 *.cia
 logs/
+# Contain code from Nintendo. Never share them.
+wifi_fw.bin
+DSREMOTE.BIN
+*.code
+*.app
+DSREMOTE.LOG

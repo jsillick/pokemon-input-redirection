@@ -28,7 +28,13 @@ Limits:
 
 The Wi-Fi chip needs Nintendo's firmware. **It isn't included and you must not share it**, and that includes every file that contains it: `wifi_fw.bin`, `DSREMOTE.BIN` and the test program's `.nds` and `.cia`.
 
-You can create `wifi_fw.bin` from your own console. Follow "WiFi firmware" in the [README of this open_agb_firm fork](https://github.com/jsillick/open_agb_firm/blob/remote-input/README.md#wifi-firmware). It's the same file.
+You have to dump it from your own console once. You need [GodMode9](https://github.com/d0k3/GodMode9), Python 3 and a copy of this repository.
+
+1. In GodMode9 go to `[1:] SYSNAND CTRNAND` -> `title` -> `00040130` -> `00002d02` -> `content`.
+2. Select the `.app` file, then `NCCH image options...` -> `Extract .code`. The file is saved in `/gm9/out` on the SD card.
+3. Copy the file to the folder of this repository on your PC and run `python3 tools/extract_wifi_fw.py 0004013000002D02.dec.code`. Adjust the file name if yours is different.
+
+This creates `wifi_fw.bin`, which you need for the next section. It only reads from the NAND. Delete the dumped files afterwards.
 
 ## Building
 
