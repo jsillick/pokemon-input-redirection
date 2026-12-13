@@ -20,7 +20,7 @@ static u8 readPowerManagement(int reg) { return pmReg; }
 static void writePowerManagement(int reg, u8 val) { pmReg = val; }
 enum { DSR_EXIT_NONE, DSR_EXIT_HOME, DSR_EXIT_POWER };
 enum { DSR_WAITING, DSR_RUNNING, DSR_OFF, DSR_CONNECTING };
-static int dsrExit, saveTimer, dsrState = DSR_WAITING, left, runs;
+static int dsrError, dsrExit, saveTimer, dsrState = DSR_WAITING, left, runs;
 static bool dsrMenuWanted;
 static u32 dsrLostFailures;
 static struct { DsrShared *shared; } header = {&g_shared};
@@ -79,5 +79,15 @@ int main(void)
 		for(int j = 0; j < 10; j++) assert(dsrMenuFrame(false) == 0x801);
 		assert(left == 0 && pmReg == 0x0D);
 	}
+	// Its status line. Nothing may be shown without DSREMOTE.BIN.
+	u32 ip = 1;
+	for(int i = 0; i < 6; i++)
+	{
+		dsrState = DSR_OFF; dsrError = i; assert(dsrMenuStatus(&ip) == (i == 4 ? 3 : 0) && ip == 0);
+	}
+	dsrError = 0; dsrState = DSR_WAITING; assert(dsrMenuStatus(&ip) == 0);
+	dsrState = DSR_CONNECTING; assert(dsrMenuStatus(&ip) == 1 && ip == 0);
+	g_shared.ip[0] = 192; g_shared.ip[1] = 168; g_shared.ip[2] = 1; g_shared.ip[3] = 206;
+	dsrState = DSR_RUNNING; assert(dsrMenuStatus(&ip) == 2 && ip == 0xCE01A8C0);
 	puts("exit test OK");
 }
