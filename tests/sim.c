@@ -228,6 +228,12 @@ static void fromHost(const u8 *f)
 	{
 		if(keysSet < 2) FAIL("DHCP before keys");
 		const u8 t = p[28 + 242];
+		// Discover, request and renewal must look like the ones of the 3DS system.
+		const u8 *o = p + 28 + 240, *cid = NULL, *name = NULL, *params = NULL;
+		for(; *o != 255; o += 2 + o[1]) { if(*o == 61) cid = o; if(*o == 12) name = o; if(*o == 55) params = o; }
+		if(cid == NULL || cid[1] != 7 || cid[2] != 1 || memcmp(cid + 3, MAC, 6) != 0) FAIL("client ID");
+		if(name == NULL || name[1] != 12 || memcmp(name + 2, "Nintendo 3DS", 12) != 0) FAIL("host name");
+		if(params == NULL || params[1] != 6 || memcmp(params + 2, "\x01\x03\x06\x0F\x1C\x21", 6) != 0) FAIL("parameters");
 		if(memcmp(p + 28 + 12, OURS, 4) == 0) { if(t != 3 || memcmp(p + 12, OURS, 4) != 0) FAIL("renewal"); renewals++; }
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
