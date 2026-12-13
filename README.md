@@ -42,7 +42,7 @@ Limits:
 
 ### DS cartridges
 
-Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested for a few minutes with a Pokémon Diamond cartridge, where buttons and touch work. Saving, sleep mode and longer sessions have not been tested. The limits above apply here too, with these differences:
+Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested with a Pokémon Diamond cartridge. Buttons, touch, saving and HOME work there. After closing and opening the console it connects again by itself, with a short glitch in the picture. Longer sessions have not been tested. The limits above apply here too, with these differences:
 - There is no in-game menu, so HOME must be pressed twice on the remote.
 - Games with extra DSi features, for example Pokémon Black, start without remote input.
 - A reset that is built into the game probably turns remote input off until you start the game again.
