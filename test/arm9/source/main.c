@@ -7,7 +7,8 @@
 #include "test.h"
 #include "core_3ds_bin.h"
 #include "core_dsi_bin.h"
-// Not part of the source code. Copy the file from /luma of your SD card to test/arm9/data/ and never share the result.
+// Not part of the source code. See the README for how to make the file. Copy it to test/arm9/data/ and never share the
+// result. Without it the program uses what is left in the RAM of the chip, which often doesn't work.
 #if __has_include("wifi_fw_bin.h")
 #include "wifi_fw_bin.h"
 #define HAS_FIRMWARE

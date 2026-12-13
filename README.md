@@ -133,7 +133,7 @@ Do this again each time you make the files. The router may still decide differen
 | `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. `source/wifi` is shared, `source/arm7` is for DS games and `source/arm11` for GBA games. |
 | `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy) and `remote_input_arm11.h` for GBA games (the forks of Luma3DS and open_agb_firm have copies of both). |
 | `test` | Test program for the console without a game. Needs libnds, and another homebrew `.cia` as a template (`CIA_TEMPLATE`, see `tools/make_cia.py`). |
-| `tests` | Tests for the PC. `tests/run.sh` runs the Wi-Fi code against a simulated chip. The tests in `tests/wl` need code from the games, which isn't included. |
+| `tests` | Tests for the PC. Run `make -C core` and then `sh tests/run.sh`. It tests the Wi-Fi code against a simulated chip and router, connecting again, the buttons and menus, and the scripts. Some tests need the nds-bootstrap fork next to this folder, it tells you what it skipped. `tests/touch_test.py` needs code from a game, which isn't included. |
 | `tools` | Scripts that create the files for the SD card. |
 
 ## Credits

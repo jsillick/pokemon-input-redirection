@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ARM7 part: Does what nds-bootstrap would do later. Loads the core, gives it the network settings of the console and
+// ARM7 part: Does what nds-bootstrap does in DS mode. Loads the core, gives it the network settings of the console and
 // calls it once per frame from the VBlank interrupt handler.
 #include <calico.h>
 #include <nds.h>
