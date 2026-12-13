@@ -93,6 +93,7 @@ static u8 bmiIn[600], chipRam[0x20000]; static u32 bmiSize; static u8 bmiOut[64]
 static u8 tx[4096];
 static struct { u8 data[2048]; u32 size; } queue[512]; static u32 qHead, qTail;
 static int keysSet; static u8 ptk[48], apNonce[32];
+static u8 gtk[17] = "GROUPKEYGROUPKEY", gtkIndex = 1; static int groupReplies, renewals; static bool dhcpSilent;
 static u32 credits;
 
 static void bmiReply(const void *d, u32 s) { if(bmiOutPos == bmiOutSize) bmiOutPos = bmiOutSize = 0; memcpy(&bmiOut[bmiOutSize], d, s); bmiOutSize += s; }
@@ -187,7 +188,7 @@ static void fromHost(const u8 *f)
 				u8 b[100] = {0x85, 9}; memcpy(b + 2, AP, 6); b[17] = 4 + 22; memcpy(b + 19 + 4, RSN, 22); event(0x1002, b, 45);
 				for(int i = 0; i < 32; i++) apNonce[i] = i * 3; eapol(0x008A, 1, apNonce, NULL, 0); break;
 			}
-			case 0x16: if(s != 53) FAIL("key size %u", s); keysSet++; if(memcmp(d + 14, d[4] == 0 ? ptk + 32 : (const u8*)"GROUPKEYGROUPKEY", 16) != 0) FAIL("wrong key %d", d[4]); break;
+			case 0x16: if(s != 53) FAIL("key size %u", s); keysSet++; if(memcmp(d + 14, d[4] == 0 ? ptk + 32 : gtk, 16) != 0) FAIL("wrong key %d", d[4]); if(d[4] != 0 && d[2] != gtkIndex) FAIL("key index %d", d[2]); if(groupReplies != 0 && d[4] == 0) FAIL("pairwise key set again"); break;
 			case 0x03: case 0x04: case 0x05: case 0x08: case 0x0D: case 0x12: case 0x2E: case 0x3D: case 0x41: case 0x47: break;
 			default: FAIL("command %X", id);
 		}
@@ -203,15 +204,23 @@ static void fromHost(const u8 *f)
 			u8 x[76]; const bool m = memcmp(AP, MAC, 6) < 0; memcpy(x, m ? AP : MAC, 6); memcpy(x + 6, m ? MAC : AP, 6);
 			const bool n = memcmp(apNonce, p + 17, 32) < 0; memcpy(x + 12, n ? apNonce : p + 17, 32); memcpy(x + 44, n ? p + 17 : apNonce, 32);
 			wpaPrf(PMK, 32, "Pairwise key expansion", x, 76, ptk, 48);
-			u8 kd[48] = {0}; memcpy(kd, RSN, 22); const u8 gtk[8] = {0xDD, 22, 0, 0x0F, 0xAC, 1, 1, 0}; memcpy(kd + 22, gtk, 8); memcpy(kd + 30, "GROUPKEYGROUPKEY", 16); kd[46] = 0xDD;
+			u8 kd[48] = {0}; memcpy(kd, RSN, 22); const u8 kde[8] = {0xDD, 22, 0, 0x0F, 0xAC, 1, gtkIndex, 0}; memcpy(kd + 22, kde, 8); memcpy(kd + 30, gtk, 16); kd[46] = 0xDD;
 			u8 w[56]; wrap(ptk + 16, kd, 48, w); eapol(0x13CA, 2, apNonce, w, 56);
+		}
+		else if(info == 0x0302)
+		{
+			u8 m[512], mic[20]; const u32 size = (p[2]<<8 | p[3]) + 4; memcpy(m, p, size); memset(m + 81, 0, 16);
+			hmacSha1(ptk, 16, m, size, mic); if(memcmp(mic, p + 81, 16) != 0) FAIL("group reply signature");
+			groupReplies++;
 		}
 		else if(info != 0x030A) FAIL("eapol %X", info);
 	}
 	else if(type == 0x800 && p[20 + 2] == 0 && p[20 + 3] == 67)
 	{
-		if(keysSet != 2) FAIL("DHCP before keys");
-		const u8 t = p[28 + 242]; dhcp(p + 28, t == 1 ? 2 : 5);
+		if(keysSet < 2) FAIL("DHCP before keys");
+		const u8 t = p[28 + 242];
+		if(memcmp(p + 28 + 12, OURS, 4) == 0) { if(t != 3 || memcmp(p + 12, OURS, 4) != 0) FAIL("renewal"); renewals++; }
+		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
 	else if(type != 0x806) FAIL("type %X", type);
 }
@@ -293,6 +302,13 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 	}
 	FAIL("cmd %d", cmd & 63);
 }
+// The router changes the group key. Group message 1.
+static void newGroupKey(u8 counter, u8 index, char fill)
+{
+	gtkIndex = index; memset(gtk, fill, 16);
+	u8 kd[24] = {0xDD, 22, 0, 0x0F, 0xAC, 1, index, 0}, w[32]; memcpy(kd + 8, gtk, 16);
+	static const u8 nonce[32]; wrap(ptk + 16, kd, 24, w); eapol(0x1382, counter, nonce, w, 32);
+}
 static void input(u32 keys, u32 touch, u32 cpad, bool bad)
 {
 	u32 d[5] = {keys, touch, cpad, 0, 0}; udp(ROUTER, OURS, MAC, 5000, 4950, d, 20, bad);
@@ -341,7 +357,22 @@ int main(void)
 	connectOk();                            // Chip already running like after the 3DS side used it.
 	const u8 dis[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 2}; input(0xFFE, 0x2000000, 0x800800, false); step(1); event(0x1003, dis, 9);
 	coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED); CHECK(inputRedirectionGetPressed() == 0); CHECK(wifiGetIp() == NULL);
-	connectOk(); wifiStop(); CHECK(wifiGetIp() == NULL);
+	connectOk();
+	// Group key changes. The router repeats the message if our reply gets lost.
+	int keys = keysSet; newGroupKey(3, 2, 'A'); step(2); CHECK(groupReplies == 1 && keysSet == keys + 1);
+	newGroupKey(4, 2, 'A'); step(2); CHECK(groupReplies == 2 && keysSet == keys + 1); // Must not set the same key again.
+	newGroupKey(4, 1, 'X'); step(2); CHECK(groupReplies == 2 && keysSet == keys + 1); // Old counter, could be an attack.
+	newGroupKey(5, 1, 'B'); step(2); CHECK(groupReplies == 3 && keysSet == keys + 2);
+	input(0xFFE, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 1); step(60);
+	// The address is valid for 1 hour and gets renewed after half of it. 60 frames are about 1 second.
+	#define MINUTES(n) do { for(int m = 0; m < (n) * 60; m++) { step(59); CHECK(wifiGetIp() != NULL); } } while(0)
+	renewals = 0; MINUTES(28); CHECK(renewals == 0); MINUTES(4); CHECK(renewals == 1);
+	MINUTES(60); CHECK(renewals >= 2 && renewals <= 4);
+	dhcpSilent = true; renewals = 0; MINUTES(35); CHECK(renewals >= 2); // No answer, tries again and keeps the address.
+	dhcpSilent = false; MINUTES(60); CHECK(memcmp(wifiGetIp(), OURS, 4) == 0);
+	input(0xFFD, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 2);
+	printf("key changes and renewals OK\n");
+	groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; wifiStop(); CHECK(wifiGetIp() == NULL);
 	// With firmware upload.
 	setFirmware(); connectOk(); wifiStop();
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
