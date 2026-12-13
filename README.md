@@ -1,0 +1,71 @@
+# ds-remote-input
+
+Play DS games on a 3DS console with a controller over Wi-Fi.
+
+This is the Wi-Fi part: a small program for the ARM7 of the DS that connects to your network and receives buttons, stick and touch in the format of Luma3DS's InputRedirection, so existing apps for it work. It's loaded by the [`remote-input` branch of this nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input), which passes the input on to the game.
+
+**Anyone on your network can control the game while this is active, and close it or turn off the console with the newest version.** There is no password because the apps don't support it. Only use it in networks you trust.
+
+This is an unofficial project. Please don't report problems with it to the developers of nds-bootstrap or Luma3DS.
+
+## Status
+
+Tested on a New Nintendo 2DS XL with games started from the SD card:
+
+| Game | Buttons and stick | Touch |
+|---|---|---|
+| Pokémon Diamond, Platinum | Works | Not tested |
+| Pokémon SoulSilver | Works | Works |
+| Pokémon Black | Works | Works |
+
+Limits:
+- The game's own DS wireless doesn't work while this is running (trading, Union Room). Both need the same Wi-Fi hardware. The game is told that nobody is nearby.
+- It connects once, about 5 seconds after the game starts. It doesn't connect again if the connection is lost.
+- It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
+- HOME and POWER on the remote (press twice) are new and haven't been tested on a console.
+
+## Wi-Fi firmware
+
+The Wi-Fi chip needs Nintendo's firmware. **It isn't included and you must not share it**, and that includes every file that contains it: `wifi_fw.bin`, `DSREMOTE.BIN` and the test program's `.nds` and `.cia`.
+
+You can create `wifi_fw.bin` from your own console. Follow "WiFi firmware" in the [README of this open_agb_firm fork](https://github.com/jsillick/open_agb_firm/blob/remote-input/README.md#wifi-firmware). It's the same file.
+
+## Building
+
+You need devkitARM and Python 3.
+
+```sh
+make -C core
+python3 tools/make_dsremote.py core/bin/core_3ds.bin wifi_fw.bin .
+```
+
+Then copy these to the root of the SD card:
+- `DSREMOTE.BIN`: the program and the Wi-Fi firmware
+- `DSREMOTE.LOG`: an empty file for the status log. It contains no network names or keys.
+
+Build nds-bootstrap from the branch above and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. Turn InputRedirection off in Rosalina before you start a DS game.
+
+## Contents
+
+| Folder | Contents |
+|---|---|
+| `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. |
+| `include` | Interface between the program and what loads it. The nds-bootstrap fork has a copy. |
+| `test` | Test program for the console without a game. Needs libnds, and another homebrew `.cia` as a template (`CIA_TEMPLATE`, see `tools/make_cia.py`). |
+| `tests` | Tests for the PC. `tests/run.sh` runs the Wi-Fi code against a simulated chip. The tests in `tests/wl` need code from the games, which isn't included. |
+| `tools` | Scripts that create the files for the SD card. |
+
+## Credits
+
+- The Wi-Fi code comes from the GBA remote input in [jsillick/Luma3DS](https://github.com/jsillick/Luma3DS) (branch `agb-remote-input`), and before that from [jsillick/open_agb_firm](https://github.com/jsillick/open_agb_firm).
+- [DSiWifi](https://github.com/shinyquagsire23/dsiwifi) by Max Thomas: startup of the Wi-Fi chip, message and command formats.
+- [libn3ds](https://github.com/profi200/libn3ds) by profi200: SDIO controller code.
+- [Luma3DS](https://github.com/LumaTeam/Luma3DS) by Aurora Wright, TuxSH and contributors: helper files and the InputRedirection format.
+- [calico](https://github.com/devkitPro/calico) by devkitPro: reference for the startup of the Wi-Fi chip.
+- [nds-bootstrap](https://github.com/DS-Homebrew/nds-bootstrap) by the DS-Homebrew team, which makes all of this possible.
+
+Much of the code was written with the help of AI (Claude).
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). Parts are based on DSiWifi, which uses the MIT license, see [licenses/dsiwifi_license.txt](licenses/dsiwifi_license.txt).
