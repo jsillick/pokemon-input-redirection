@@ -6,13 +6,12 @@ set(WIFI ar6k_boot ar6k_htc ar6k_sdio ar6k_wmi input_redirection net wifi wpa wp
 list(TRANSFORM WIFI PREPEND "${ROOT}/core/source/wifi/")
 list(TRANSFORM WIFI APPEND ".c")
 
-# core/include has its own versions of some system headers, so the normal ones must be last.
 function(add_test_program name)
 	add_executable(${name} ${ARGN})
 	set_target_properties(${name} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
 	target_include_directories(${name} PRIVATE "${ROOT}/core/include" "${ROOT}/include" "${INC}")
 	# The same for all build types: The checks use assert() and the sanitizers need symbols for line numbers.
-	target_compile_options(${name} PRIVATE -g -O1 -UNDEBUG -w "SHELL:-idirafter /usr/include")
+	target_compile_options(${name} PRIVATE -g -O1 -UNDEBUG -w)
 endfunction()
 
 function(sanitize name)
