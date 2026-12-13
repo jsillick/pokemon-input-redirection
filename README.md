@@ -93,7 +93,7 @@ cmake -B build
 cmake --build build
 ```
 
-The programs are in `build/bin` then. If devkitPro is not in `/opt/devkitpro`, set the environment variable `DEVKITPRO` or add `-DDEVKITPRO=<folder>` to the first command.
+The programs are in `build/bin` then. If devkitPro is not in `/opt/devkitpro`, set the environment variable `DEVKITPRO` or add `-DDEVKITPRO=<folder>` to the first command. The default build type is `RelWithDebInfo`, the only one that was tested on a console. `-DCMAKE_BUILD_TYPE=Debug` turns optimization off and is only for finding problems.
 
 ### For DS games
 

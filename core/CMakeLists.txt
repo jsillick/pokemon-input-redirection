@@ -15,7 +15,7 @@ set(WIFI
 	source/wifi/wpa.c
 	source/wifi/wpa_crypto.c
 )
-set(OPTIONS -g -std=gnu11 -Wall -Wextra -Werror -O2 -ffreestanding -fno-tree-loop-distribute-patterns
+set(OPTIONS -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fno-tree-loop-distribute-patterns
 	-fomit-frame-pointer -ffunction-sections -fdata-sections)
 set(ARM7 -mcpu=arm7tdmi -mthumb -mthumb-interwork)
 # Unaligned accesses are not enabled in the AGB_FIRM kernel. ARMv5T is the newest version without instructions that
@@ -28,7 +28,7 @@ set_property(SOURCE source/arm7/start.s source/arm11/start.s PROPERTY COMPILE_OP
 # Makes bin/<name>.bin from the target of the same name.
 function(add_binary name script)
 	set_property(TARGET ${name} PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${script}")
-	target_link_options(${name} PRIVATE -g -nostdlib "SHELL:-T \"${CMAKE_CURRENT_SOURCE_DIR}/${script}\""
+	target_link_options(${name} PRIVATE -nostdlib "SHELL:-T \"${CMAKE_CURRENT_SOURCE_DIR}/${script}\""
 		-Wl,--gc-sections "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/${name}.map")
 	target_link_libraries(${name} PRIVATE gcc)
 	add_custom_command(OUTPUT "${BIN_DIR}/${name}.bin"

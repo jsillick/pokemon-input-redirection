@@ -10,9 +10,18 @@
 cmake_minimum_required(VERSION 3.20)
 project(ds_remote_input LANGUAGES C)
 
+get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT multi_config AND NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Debug, Release, RelWithDebInfo or MinSizeRel" FORCE)
+endif()
+
 if(CMAKE_CROSSCOMPILING)
 	enable_language(ASM)
 	set(CMAKE_EXECUTABLE_SUFFIX .elf)
+	# The build type is for the C code. These flags do nothing useful for the few .s files.
+	foreach(type DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+		set(CMAKE_ASM_FLAGS_${type} "")
+	endforeach()
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_subdirectory(core)
 	add_subdirectory(test)
@@ -43,6 +52,7 @@ ExternalProject_Add(programs
 	PREFIX "${CMAKE_CURRENT_BINARY_DIR}/programs-prefix"
 	CMAKE_ARGS
 		"-DCMAKE_TOOLCHAIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/devkitarm.cmake"
+		"-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
 		"-DDEVKITPRO=${DEVKITPRO}"
 		"-DBIN_DIR=${BIN_DIR}"
 		"-DWIFI_FW=${WIFI_FW}"

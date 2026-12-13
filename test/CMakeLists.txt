@@ -50,19 +50,18 @@ function(add_part cpu)
 	target_include_directories(${target} PRIVATE . ../include "${GENERATED}")
 	target_include_directories(${target} SYSTEM PRIVATE "${CALICO}/include" "${LIBNDS}/include")
 	target_compile_definitions(${target} PRIVATE __NDS__ $<$<COMPILE_LANGUAGE:C>:ARM${cpu}>)
-	target_compile_options(${target} PRIVATE -g ${ARCH} "$<$<COMPILE_LANGUAGE:C>:-Wall;-Werror;-ffunction-sections;-fdata-sections>")
-	target_link_options(${target} PRIVATE "-specs=${CALICO}/share/ds${cpu}.specs" -g ${ARCH}
+	target_compile_options(${target} PRIVATE ${ARCH} "$<$<COMPILE_LANGUAGE:C>:-Wall;-Werror;-ffunction-sections;-fdata-sections>")
+	target_link_options(${target} PRIVATE "-specs=${CALICO}/share/ds${cpu}.specs" ${ARCH}
 		"-L${CALICO}/lib" "-L${LIBNDS}/lib" "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
 endfunction()
 
 set(ARCH -march=armv4t -mtune=arm7tdmi -mthumb)
 add_part(7 arm7/source/main.c)
-target_compile_options(test_arm7 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
+target_compile_options(test_arm7 PRIVATE "$<$<AND:$<COMPILE_LANGUAGE:C>,$<NOT:$<CONFIG:Debug>>>:-Os>")
 target_link_libraries(test_arm7 PRIVATE nds7 calico_ds7)
 
 set(ARCH -march=armv5te -mtune=arm946e-s)
 add_part(9 ${DATA} arm9/source/main.c)
-target_compile_options(test_arm9 PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2>)
 target_link_libraries(test_arm9 PRIVATE fat nds9 calico_ds9)
 
 # DSi title type (homebrew) with access to the SCFG registers on the ARM7.
