@@ -49,7 +49,7 @@ Good to know:
 
 ### GBA games
 
-Programs that run GBA games on the 3DS can load `GBAREMOTE.BIN` from the root of the SD card. You make this file yourself. It contains the program, your network and the Wi-Fi firmware, so nothing else is needed. **It hasn't been tested on a console yet.** See [include/remote_input_arm11.h](include/remote_input_arm11.h) for how to load it.
+Programs that run GBA games on the 3DS can load `GBAREMOTE.BIN` from the root of the SD card. You make this file yourself. It contains the program, your network and the Wi-Fi firmware, so nothing else is needed. The first test with open_agb_firm on a New Nintendo 2DS XL worked. See [include/remote_input_arm11.h](include/remote_input_arm11.h) for how to load it.
 
 ## Wi-Fi firmware
 
