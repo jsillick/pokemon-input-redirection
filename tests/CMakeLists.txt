@@ -61,8 +61,14 @@ add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 sanitize(host_test -fsanitize=address,undefined)
 add_test(NAME menu_dsi_mode COMMAND host_test)
 
+# How games are changed when they are started without nds-bootstrap.
+extract(launcher.inc "${ROOT}/core/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" "static u32* findVblank"
+	"static bool patchKeysArm" "static bool patchKeysThumb" "static bool patchKeys" "static bool usesSdk5")
+add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
+add_test(NAME launcher COMMAND launcher_test)
+
 # The finished files.
-add_python_test(core_header header_test.py "${BIN_DIR}/core_3ds.bin" "${ROOT}/include/ds_remote.h")
+add_python_test(core_header header_test.py "${BIN_DIR}/core_3ds.bin" "${ROOT}/include")
 add_python_test(gbaremote_file gbaremote_test.py "${BIN_DIR}")
 
 # These need the fork of nds-bootstrap.

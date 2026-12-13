@@ -81,7 +81,7 @@ typedef struct
 } WifiRegs;
 
 // No network names, keys or addresses in here.
-typedef struct
+struct
 {
 	u32 magic;
 	u32 frame, state;
@@ -93,9 +93,7 @@ typedef struct
 	WifiRegs now;
 	u32 wl[9];        // See dsrWl.
 	u32 keys[4], tp[4];
-} HostStatus;
-static_assert(sizeof(HostStatus) == HOST_STATUS_SIZE, "Error: HOST_STATUS_SIZE is wrong!");
-HostStatus g_hostStatus = {.magic = 0x54534844}; // "DHST"
+} g_hostStatus = {.magic = 0x54534844}; // "DHST"
 const u32 g_hostStatusSize = sizeof(g_hostStatus);
 
 static DsrHostConfig g_config;
@@ -492,11 +490,9 @@ void hostUseLauncher(void)
 	g_dsMemory = true;
 }
 
-u32 hostNetworks(void)
+bool hostHasNetworks(void)
 {
-	u32 num = 0;
-	for(u32 i = 0; i < DSR_MAX_NETWORKS; i++) num += g_hostStatus.networks>>i & 1;
-	return num;
+	return g_hostStatus.networks != 0;
 }
 
 void hostInit(DsrHostConfig *const config)

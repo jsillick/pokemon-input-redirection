@@ -23,8 +23,6 @@
 #define DSL_ARM7_ENTRY  (0x0D000000u)
 #define DSL_ARM9_ENTRY  (0x0D100000u)
 
-#define DSL_LOG_PARTS   (3u)
-
 // At the start of the file, followed by the program and the firmware of the Wi-Fi chip.
 typedef struct
 {
@@ -38,10 +36,5 @@ typedef struct
 typedef struct
 {
 	uint32_t magic;
-	uint32_t boot;       // Address after loading. Subtract startAddr of DsrHeader for the offset in the program.
-	struct
-	{
-		uint32_t addr;
-		uint32_t size;
-	} log[DSL_LOG_PARTS]; // For debugging. Still in memory when the 3DS starts again after the game. No names or keys.
+	uint32_t boot;  // Address after loading. Subtract startAddr of DsrHeader for the offset in the program.
 } DslInfo;

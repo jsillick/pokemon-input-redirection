@@ -7,6 +7,7 @@ This is the Wi-Fi part: a small program that runs next to the game, connects to 
 | Games | Started with | File |
 |---|---|---|
 | DS games, also in DSi mode | [nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input-dsi-mode) (branch `remote-input-dsi-mode`) | `DSREMOTE.BIN` |
+| DS cartridges in DS mode | Luma3DS fork (test version, not published yet) | `DSREMOTE.BIN` |
 | GBA games from the HOME Menu | [Luma3DS fork](https://github.com/jsillick/Luma3DS/tree/agb-remote-input-loader) (branch `agb-remote-input-loader`) | `GBAREMOTE.BIN` |
 | GBA games from the SD card | [open_agb_firm fork](https://github.com/jsillick/open_agb_firm/tree/remote-input-loader) (branch `remote-input-loader`) | `GBAREMOTE.BIN` |
 
@@ -22,7 +23,7 @@ So far this has only been tested on a New Nintendo 2DS XL.
 
 ### DS games
 
-Tested with games started from the SD card:
+Tested with games started from the SD card with nds-bootstrap:
 
 | Game | Buttons and stick | Touch |
 |---|---|---|
@@ -38,6 +39,17 @@ Limits:
 - Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons, touch, HOME, POWER and reset work. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
 - HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote. HOME again goes to the HOME Menu of the 3DS. The menu also shows the address for your app. Some games don't allow the in-game menu, there HOME must be pressed twice. POWER does the same as the button of the console: The 3DS closes the game and offers to turn off or go to the HOME Menu. **Progress that isn't saved is lost.** The remote can't use the dialogs of the 3DS because the game and remote input are paused while they are open. It connects again afterwards.
+
+### DS cartridges
+
+Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested for a few minutes with a Pokémon Diamond cartridge, where buttons and touch work. Saving, sleep mode and longer sessions have not been tested. The limits above apply here too, with these differences:
+- There is no in-game menu, so HOME must be pressed twice on the remote.
+- Games with extra DSi features, for example Pokémon Black, start without remote input.
+- A reset that is built into the game probably turns remote input off until you start the game again.
+- If no network is saved on the console, or if the program doesn't recognize the game, the game starts normally. There is no message.
+- It only works with the version of Nintendo's DS launcher that we know. With another one all games start normally.
+
+To turn it off, remove or rename `DSREMOTE.BIN` on the SD card and restart the console.
 
 ### Wireless features of DS games
 
@@ -105,7 +117,9 @@ Then copy these to the root of the SD card:
 - `DSREMOTE.BIN`: the program and the Wi-Fi firmware
 - `DSREMOTE.LOG`: an empty file for the status log. It contains no network names or keys.
 
-Build nds-bootstrap from the branch [above](#ds-remote-input) and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. Turn InputRedirection off in Rosalina before you start a DS game.
+For games on the SD card, build nds-bootstrap from the branch [above](#ds-remote-input) and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. Turn InputRedirection off in Rosalina before you start a DS game.
+
+For cartridges, build the Luma3DS fork and replace `boot.firm` in the root of the SD card. **Keep a copy of the original**, the console can't start from the SD card without a working one. `DSREMOTE.LOG` is not used there.
 
 If you update one of them, build the other one again too. In DSi mode nds-bootstrap ignores a `DSREMOTE.BIN` that doesn't match, and the in-game menu shows no status for remote input then.
 
@@ -134,9 +148,9 @@ Do this again each time you make the files. The router may still decide differen
 | Folder | Contents |
 |---|---|
 | `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. `source/wifi` is shared, `source/arm7` is for DS games and `source/arm11` for GBA games. |
-| `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy) and `remote_input_arm11.h` for GBA games (the forks of Luma3DS and open_agb_firm have copies of both). |
+| `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy), `remote_input_twl.h` for starting them without nds-bootstrap (the Luma3DS fork has a copy) and `remote_input_arm11.h` for GBA games (the forks of Luma3DS and open_agb_firm have copies of both). |
 | `test` | Test program for the console without a game. Needs libnds and libfat. Run `cmake -B build -DWIFI_FW=wifi_fw.bin` and then `cmake --build build --target test_program`. For a `.cia` add `-DCIA_TEMPLATE=<another homebrew .cia>` to the first command, see `tools/make_cia.py`. |
-| `tests` | Tests for the PC. Build as described [above](#building) and then run `ctest --test-dir build --output-on-failure`. They test the Wi-Fi code against a simulated chip and router, connecting again, the buttons and menus, and the scripts. Some need the nds-bootstrap fork next to this folder or in `-DNDS_BOOTSTRAP_DIR=<folder>`, without it they are listed as skipped. `tests/touch_test.py` needs code from a game, which isn't included. |
+| `tests` | Tests for the PC. Build as described [above](#building) and then run `ctest --test-dir build --output-on-failure`. They test the Wi-Fi code against a simulated chip and router, connecting again, the buttons and menus, how games are changed, and the scripts. Some need the nds-bootstrap fork next to this folder or in `-DNDS_BOOTSTRAP_DIR=<folder>`, without it they are listed as skipped. `tests/touch_test.py` needs code from a game, which isn't included. |
 | `tools` | Scripts that create the files for the SD card. |
 
 ## Credits

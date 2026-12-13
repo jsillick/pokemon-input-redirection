@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Native test of how launcher.c changes a game. extract.py takes the functions out of it. The "game" only has the few
+// instructions they look for.
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <string.h>
+#include <assert.h>
+#include <sys/mman.h>
+#include "types.h"
+typedef void (*KeysFunc)(u16 *extKeys, u16 value);
+static void launcherKeysThumb(void) {}
+static vu16 launcherKeysThumbPop[1];
+static KeysFunc launcherNewKeys = (KeysFunc)0x0DFCC123;
+#include "launcher.inc"
+
+#define WORDS    (0x1000u)
+#define RUNTIME  (0x037F8000u)
+#define IRQ      (100u)        // Word of the interrupt handler.
+#define TABLE    (IRQ + 200)
+#define KEYS     (1000u)       // Word of the addresses behind the function for X and Y.
+static u32 *code;
+
+static u32 runtime(const u32 word) { return RUNTIME + word * 4; }
+
+static void makeGame(const u32 extKeys)
+{
+	memset(code, 0, WORDS * 4);
+	code[IRQ]      = 0xE92D4000; // stmdb sp!, {lr}
+	code[IRQ + 1]  = 0xE3A0C301; // mov r12, #0x04000000
+	code[IRQ + 2]  = 0xE28CCE21; // add r12, r12, #0x210
+	code[IRQ + 20] = 0xE12FFF10; // bx r0
+	code[IRQ + 21] = runtime(TABLE);
+	code[IRQ + 22] = runtime(IRQ + 23);
+	code[TABLE]    = 0x037F9000;
+	code[KEYS]     = 0x04000136;
+	code[KEYS + 1] = extKeys;
+}
+
+int main(void)
+{
+	code = mmap(NULL, WORDS * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	assert(code != MAP_FAILED);
+	assert(mmap((void*)VENEER, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void*)VENEER);
+	s32 toRuntime;
+
+	// The interrupt table and its address after the game has copied itself.
+	makeGame(0x027FFFA8);
+	assert(findVblank(code, WORDS, &toRuntime) == &code[TABLE]);
+	assert((u32)code + toRuntime == RUNTIME);
+	assert(!usesSdk5(code, WORDS));
+	const s32 offset = toRuntime;
+
+	// Damaged or unknown games.
+	code[TABLE] = 0x02000000;             assert(findVblank(code, WORDS, &toRuntime) == NULL);
+	makeGame(0x027FFFA8); code[IRQ + 21] = runtime(WORDS);     assert(findVblank(code, WORDS, &toRuntime) == NULL);
+	makeGame(0x027FFFA8); code[IRQ + 21] = 0x037F0000;         assert(findVblank(code, WORDS, &toRuntime) == NULL);
+	makeGame(0x027FFFA8); code[IRQ + 1] = 0;                   assert(findVblank(code, WORDS, &toRuntime) == NULL);
+	makeGame(0x027FFFA8); assert(!patchKeys(code, WORDS, offset)); // Nothing writes X and Y.
+
+	// Arm: The call must reach the jump from where the game runs. ldr pc can't switch to our Thumb code on the ARM7.
+	makeGame(0x02FFFFA8); code[KEYS - 3] = 0xE1C010B0;
+	assert(usesSdk5(code, WORDS) && patchKeys(code, WORDS, offset));
+	const u32 bl = code[KEYS - 3];
+	assert(bl>>24 == 0xEB && runtime(KEYS - 3) + 8 + ((s32)(bl<<8)>>6) == (u32)VENEER);
+	assert(VENEER[0] == 0xE59FC000 && VENEER[1] == 0xE12FFF1C && VENEER[2] == (u32)launcherNewKeys);
+
+	// Thumb: The end of the function gets replaced, so the registers it restores must be kept.
+	static const u16 end[6] = {0x46C0, 0x8001, 0xBC10, 0xBC08, 0x4718, 0x46C0};
+	makeGame(0x027FFFA8); memcpy(&code[KEYS - 3], end, sizeof(end));
+	assert(patchKeys(code, WORDS, offset));
+	const u16 *const patched = (u16*)&code[KEYS - 3];
+	const u32 jump = (u32)launcherKeysThumb | 1;
+	assert(patched[0] == 0x46C0 && patched[1] == 0x46C0 && patched[2] == 0x4B00 && patched[3] == 0x4718);
+	assert(memcmp(&patched[4], &jump, 4) == 0 && launcherKeysThumbPop[0] == 0xBC10);
+
+	// Thumb with an unknown end: Don't change anything.
+	makeGame(0x027FFFA8); memcpy(&code[KEYS - 3], end, sizeof(end)); ((u16*)&code[KEYS - 3])[3] = 0x4770;
+	static u32 before[WORDS]; memcpy(before, code, sizeof(before));
+	assert(!patchKeys(code, WORDS, offset) && memcmp(before, code, sizeof(before)) == 0);
+
+	puts("Launcher OK");
+	return 0;
+}

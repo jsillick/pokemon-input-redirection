@@ -57,7 +57,7 @@ launcherArm7:
     ldr r2, =launcherMain
     mov lr, pc
     bx r2
-    ldr r4, [sp]                @ New value of SCFG_EXT. r0: LAUNCHER_OK or something else
+    ldr r4, [sp]                @ New value of SCFG_EXT. r0: LAUNCHER_OK or LAUNCHER_FAILED
     adr r1, arm7Code
     adr r2, arm7CodeEnd
     ldr r12, =ARM7_MEM
@@ -129,39 +129,15 @@ arm9Code:
     ands r0, r0, #15
     beq 1b
 
-    @ Only for testing: Show the result as a color for 1 second.
-    adr r3, colors - 2
-    add r3, r3, r0, lsl #1
-    ldrh r3, [r3]
-    mov r5, #0x05000000
-    strh r3, [r5]
-    mov r6, #0x04000000
-    mov r3, #0x10000
-    str r3, [r6]
-    mov r7, #60
-2:  ldrh r3, [r6, #6]           @ VCOUNT
-    cmp r3, #192
-    bne 2b
-3:  ldrh r3, [r6, #6]
-    cmp r3, #192
-    beq 3b
-    subs r7, r7, #1
-    bne 2b
-    mov r3, #0
-    str r3, [r6]
-    strh r3, [r5]
-
     ldr r3, [r1]
     bic r3, r3, #0x80000000
-    cmp r0, #LAUNCHER_NO_KEYS
-    bichi r3, r3, #0xC000
+    cmp r0, #LAUNCHER_OK
+    bicne r3, r3, #0xC000
     str r3, [r1]
     send LAUNCHER_ARM9_DONE
     waitForOther 0
     send 0
     jumpToGame
-colors:                         @ Green, yellow, blue, red
-    .hword 0x03E0, 0x03FF, 0x7C00, 0x001F
 arm9CodeEnd:
 
 @ Replaces the end of the game's function for X and Y if it is Thumb code.

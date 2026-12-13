@@ -47,23 +47,11 @@ void launcherKeysThumb(void);
 extern vu16 launcherKeysThumbPop[];
 extern u32 __run_start__[], __data_end__[], __run_end__[]; // See linker_arm7.ld.
 
-extern const u8 g_hostStatus[]; // The type doesn't matter here.
-
 KeysFunc launcherNewKeys;
 
-static struct
-{
-	u32 result;
-	u32 firmwareSize;
-	u32 sum, sumNow;    // Of the program and the firmware. Different if something has overwritten them.
-	u32 arm7, arm7Size; // The game's code.
-	u32 vblankHook;     // Address of the pointer we have replaced.
-	u32 keysHook;       // Address of the replaced instruction.
-	u32 sdk5;
-	u32 ext, clk, wl;   // Before we change them.
-	u32 saves;          // How often the game has used the save chip.
-} g_launcher;
-
+static u32 g_firmwareSize;
+static u32 g_sum;                        // Of the program and the firmware.
+static bool g_sdk5, g_keysHook;
 static void (*g_vblank)(void);
 static u32 g_valueBits;
 static u32 g_saveTimer;
@@ -73,13 +61,7 @@ static DsrMenu g_menu;
 __attribute__((section(".info"), used)) const DslInfo g_info =
 {
 	.magic = DSL_MAGIC,
-	.boot  = (u32)launcherBoot,
-	.log   =
-	{
-		{(u32)&g_launcher, sizeof(g_launcher)},
-		{(u32)g_hostStatus, HOST_STATUS_SIZE},
-		{(u32)&g_shared.stop, sizeof(DsrShared) - offsetof(DsrShared, stop)} // Behind the names and keys.
-	}
+	.boot  = (u32)launcherBoot
 };
 
 static u32 addSum(u32 sum, const u32 *const start, const u32 *const end)
@@ -90,21 +72,21 @@ static u32 addSum(u32 sum, const u32 *const start, const u32 *const end)
 
 static u32 calcSum(void)
 {
-	return addSum(addSum(0, __run_start__, __data_end__), __run_end__, __run_end__ + g_launcher.firmwareSize / 4);
+	return addSum(addSum(0, __run_start__, __data_end__), __run_end__, __run_end__ + g_firmwareSize / 4);
 }
 
 // Called by launcher.s after it has copied us here. firmware: In the file, at any address.
 void launcherInstall(const u8 *const firmware, const u32 size)
 {
 	memcpy(__run_end__, firmware, size);
-	g_launcher.firmwareSize = size;
+	g_firmwareSize = size;
 
 	static const u32 entries[2] = {DSL_ARM7_ENTRY, DSL_ARM9_ENTRY};
 	((vu32*)entries[0])[0] = LDR_PC;
 	((vu32*)entries[0])[1] = (u32)launcherArm7;
 	((vu32*)entries[1])[0] = LDR_PC;
 	((vu32*)entries[1])[1] = (u32)launcherArm9;
-	g_launcher.sum = calcSum();
+	g_sum = calcSum();
 }
 
 static void waitLines(u32 lines)
@@ -129,15 +111,12 @@ static void vblank(void)
 	g_vblank();
 
 	if((REG_CARDCNT & CARD_SPI) == CARD_SPI)
-	{
-		if(g_saveTimer == 0) g_launcher.saves++;
 		g_saveTimer = 1;
-	}
 	else if(g_saveTimer > 0 && ++g_saveTimer >= SAVE_FRAMES) g_saveTimer = 0;
 
-	vu16 *const extKeys = (vu16*)(g_launcher.sdk5 ? 0x02FFFFA8 : 0x027FFFA8);
-	if(g_launcher.keysHook == 0) launcherNewKeys((u16*)extKeys, (*extKeys & ~0xC00) | (REG_EXTKEYIN & 3)<<10);
-	else if(!g_keysWritten)      *(vu16*)((u32)extKeys - 0x30) = REG_KEYINPUT; // The ARM9 may already read this.
+	vu16 *const extKeys = (vu16*)(g_sdk5 ? 0x02FFFFA8 : 0x027FFFA8);
+	if(!g_keysHook)         launcherNewKeys((u16*)extKeys, (*extKeys & ~0xC00) | (REG_EXTKEYIN & 3)<<10);
+	else if(!g_keysWritten) *(vu16*)((u32)extKeys - 0x30) = REG_KEYINPUT; // The ARM9 may already read this.
 }
 
 // The start and end of OS_IrqHandler(). Behind it are the runtime addresses of the table with the functions for all
@@ -191,18 +170,18 @@ static bool patchKeysThumb(u16 *const instr)
 }
 
 // The game's function that reads X, Y and the pen on the ARM7 and writes them for the ARM9.
-static u32 patchKeys(u32 *const code, const u32 words, const s32 toRuntime)
+static bool patchKeys(u32 *const code, const u32 words, const s32 toRuntime)
 {
 	for(u32 i = 16; i + 1 < words; i++)
 	{
 		if(code[i] != 0x04000136 || (code[i + 1] != 0x027FFFA8 && code[i + 1] != 0x02FFFFA8)) continue;
 
 		for(u32 *instr = &code[i - 1]; instr > &code[i - 10]; instr--)
-			if(*instr == 0xE1C010B0 && patchKeysArm(instr, toRuntime)) return (u32)instr + toRuntime; // strh r1, [r0]
+			if(*instr == 0xE1C010B0 && patchKeysArm(instr, toRuntime)) return true; // strh r1, [r0]
 		for(u16 *instr = (u16*)&code[i] - 4; instr > (u16*)&code[i] - 14; instr--)
-			if(*instr == 0x8001 && patchKeysThumb(instr)) return (u32)instr + toRuntime;              // The same in Thumb
+			if(*instr == 0x8001 && patchKeysThumb(instr)) return true;              // The same in Thumb
 	}
-	return 0;
+	return false;
 }
 
 static bool usesSdk5(const u32 *const code, const u32 words)
@@ -212,26 +191,23 @@ static bool usesSdk5(const u32 *const code, const u32 words)
 	return false;
 }
 
-static u32 prepare(void)
+static bool prepare(void)
 {
-	g_launcher.sumNow = calcSum();
-	if(g_launcher.sumNow != g_launcher.sum) return LAUNCHER_FAILED;
+	if(calcSum() != g_sum) return false; // Something has overwritten us.
 
-	g_launcher.arm7     = HEADER[HEADER_ARM7];
-	g_launcher.arm7Size = HEADER[HEADER_ARM7SIZE];
-	if((g_launcher.arm7 & 3) != 0 || g_launcher.arm7 < 0x02000000 || g_launcher.arm7 >= 0x03810000
-	|| g_launcher.arm7Size < 0x1000 || g_launcher.arm7Size > 0x50000) return LAUNCHER_FAILED;
+	u32 *const code = (u32*)HEADER[HEADER_ARM7];
+	const u32 size  = HEADER[HEADER_ARM7SIZE];
+	if(((u32)code & 3) != 0 || (u32)code < 0x02000000 || (u32)code >= 0x03810000 || size < 0x1000 || size > 0x50000) return false;
 
-	u32 *const code = (u32*)g_launcher.arm7;
-	const u32 words = g_launcher.arm7Size / 4;
+	const u32 words = size / 4;
 	s32 toRuntime;
 	u32 *const hook = findVblank(code, words, &toRuntime);
-	if(hook == NULL) return LAUNCHER_FAILED;
-	g_launcher.sdk5 = usesSdk5(code, words);
+	if(hook == NULL) return false;
+	g_sdk5 = usesSdk5(code, words);
 
 	DsrHostConfig config =
 	{
-		.sdk5      = g_launcher.sdk5,
+		.sdk5      = g_sdk5,
 		.arm9      = (const void*)HEADER[HEADER_ARM9],
 		.vblank    = vblank,
 		.keys      = writeKeys,
@@ -240,39 +216,32 @@ static u32 prepare(void)
 		.menu      = &g_menu
 	};
 	g_shared.firmware     = (const u8*)__run_end__;
-	g_shared.firmwareSize = g_launcher.firmwareSize;
+	g_shared.firmwareSize = g_firmwareSize;
 	hostUseLauncher();
 	hostInit(&config);
-	if(hostNetworks() == 0) return LAUNCHER_NO_NETWORK;
+	if(!hostHasNetworks()) return false;
 
 	launcherNewKeys = config.newKeys;
-	g_vblank = (void (*)(void))*hook;
-	*hook = (u32)config.newVblank;
-	g_launcher.vblankHook = (u32)hook + toRuntime;
-	g_launcher.keysHook   = patchKeys(code, words, toRuntime);
-	return (g_launcher.keysHook != 0 ? LAUNCHER_OK : LAUNCHER_NO_KEYS);
+	g_vblank   = (void (*)(void))*hook;
+	*hook      = (u32)config.newVblank;
+	g_keysHook = patchKeys(code, words, toRuntime); // Not needed for most buttons, see vblank().
+	return true;
 }
 
-// Called by launcher.s instead of the game. Returns one of LAUNCHER_*.
+// Called by launcher.s instead of the game. Returns LAUNCHER_OK or LAUNCHER_FAILED.
 u32 launcherMain(u32 *const newExt)
 {
 	const u32 ext = REG_SCFG_EXT;
-	g_launcher.ext = ext;
-	g_launcher.clk = REG_SCFG_CLK;
-	g_launcher.wl  = REG_SCFG_WL;
-
 	REG_SCFG_EXT = ext | EXT_SDIO | EXT_I2C | EXT_GPIO;
-	const u32 res = prepare();
-	g_launcher.result = res;
-	if(res > LAUNCHER_NO_KEYS)
+	if(!prepare())
 	{
 		*newExt = ext & ~(EXT_RAM | EXT_OPEN); // Like without us.
-		return res;
+		return LAUNCHER_FAILED;
 	}
 
-	REG_SCFG_WL  = 1;
-	REG_SCFG_CLK = g_launcher.clk | CLK_SDIO;
+	REG_SCFG_WL   = 1;
+	REG_SCFG_CLK |= CLK_SDIO;
 	waitLines(160);
 	*newExt = ext | EXT_SDIO | EXT_I2C | EXT_GPIO;
-	return res;
+	return LAUNCHER_OK;
 }
