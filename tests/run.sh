@@ -17,7 +17,7 @@ for t in "" config fw; do timeout 60 "$OUT/arm11" $t; done
 HOST=../nds-bootstrap/retail/cardenginei/arm7/include/ds_remote_host.h
 if [ -f "$HOST" ]; then
 	sed -n '/^static bool dsrPressedTwice/,/^}/p' "$HOST" > "$OUT/twice.inc"
-	sed -n -e '/^#define DSR_MENU/p' -e '/^static void dsrCheckLost/,/^}/p' -e '/^u32 dsrMenuFrame/,/^}/p' "$HOST" > "$OUT/menu.inc"
+	sed -n -e '/^#define DSR_MENU/p' -e '/^static void dsrCheckPower/,/^}/p' -e '/^static void dsrEndPowerOff/,/^}/p' -e '/^static void dsrCheckLost/,/^}/p' -e '/^u32 dsrMenuFrame/,/^}/p' "$HOST" > "$OUT/menu.inc"
 	[ -s "$OUT/menu.inc" ]
 	gcc -g -fsanitize=address,undefined -std=gnu11 -w -Icore/include -Iinclude -I"$OUT" -idirafter /usr/include \
 		-o "$OUT/exit" tests/exit_test.c core/source/wifi/input_redirection.c

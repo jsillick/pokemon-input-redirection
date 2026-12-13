@@ -10,7 +10,14 @@ static u32 dsrFrame;
 #define DSR_TWICE_FRAMES 120
 typedef struct { u32 count, frame; } DsrButton;
 #include "twice.inc" // dsrPressedTwice() taken from the host by run.sh.
-static DsrButton dsrHome, dsrPower;
+static DsrButton dsrHome;
+static u32 dsrPowerCount, dsrPowerFrame;
+static u8 pmReg = 0x0D;
+#define PM_CONTROL_REG 0
+#define PM_SYSTEM_PWR 0x40
+static bool dsrSpiBusy(void) { return false; }
+static u8 readPowerManagement(int reg) { return pmReg; }
+static void writePowerManagement(int reg, u8 val) { pmReg = val; }
 enum { DSR_EXIT_NONE, DSR_EXIT_HOME, DSR_EXIT_POWER };
 enum { DSR_WAITING, DSR_RUNNING, DSR_OFF, DSR_CONNECTING };
 static int dsrExit, saveTimer, dsrState = DSR_WAITING, left, runs;
@@ -20,7 +27,7 @@ static struct { DsrShared *shared; } header = {&g_shared};
 #define dsrHeader (&header)
 static void dsrConnect(void) { if(g_shared.connected) dsrState = DSR_RUNNING; }
 static void dsrRun(u32 lines) { runs++; }
-static void dsrLeaveGame(void) { left = dsrExit; dsrExit = DSR_EXIT_NONE; }
+static void dsrLeaveGame(void) { left = dsrExit; dsrExit = DSR_EXIT_NONE; if(left == DSR_EXIT_POWER) { dsrPowerFrame = dsrFrame; pmReg |= PM_SYSTEM_PWR; } }
 #include "menu.inc" // The same for dsrMenuFrame().
 static void packet(u8 special, u32 size)
 {
@@ -53,7 +60,7 @@ int main(void)
 
 	// The in-game menu.
 	assert(dsrMenuFrame(true) == 0 && runs == 0);           // Remote input isn't active.
-	packet(0, 20); dsrHome.count = g_shared.home; dsrPower.count = g_shared.power;
+	packet(0, 20); dsrHome.count = g_shared.home; dsrPowerCount = g_shared.power;
 	dsrState = DSR_RUNNING; g_shared.connected = 1; g_shared.pressed = 0xF801;
 	dsrMenuWanted = true; dsrFrame += 1000;
 	assert(dsrMenuFrame(true) == 0x801 && !dsrMenuWanted && runs == 1);
@@ -65,7 +72,12 @@ int main(void)
 	saveTimer = 50; packet(1, 20); packet(0, 20); dsrMenuFrame(false); assert(left == 0); // Waits for the end of saving.
 	for(int i = 0; i < 10; i++) dsrMenuFrame(false);
 	assert(left == DSR_EXIT_HOME && saveTimer == 0);
-	left = 0; packet(2, 20); packet(0, 20); dsrMenuFrame(false); assert(left == 0);
-	packet(2, 20); dsrMenuFrame(false); assert(left == DSR_EXIT_POWER);
+	for(int i = 0; i < 2; i++)                              // Also works again after answering no.
+	{
+		left = 0; packet(2, 20); packet(0, 20); dsrMenuFrame(false); assert(left == DSR_EXIT_POWER && pmReg == 0x4D);
+		left = 0; packet(2, 20); packet(0, 20); dsrMenuFrame(false); assert(left == 0); // Already asked.
+		for(int j = 0; j < 10; j++) assert(dsrMenuFrame(false) == 0x801);
+		assert(left == 0 && pmReg == 0x0D);
+	}
 	puts("exit test OK");
 }
