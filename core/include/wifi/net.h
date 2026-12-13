@@ -37,6 +37,15 @@ typedef void (*NetSendFunc)(const u8 dst[6], const u16 type, const void *const d
 typedef void (*NetUdpFunc)(const u16 port, const u8 *const data, const u32 size);
 
 
+// Changed by tools/set_ip.py in the finished binary.
+typedef struct
+{
+	char magic[12]; // "DSRWANTEDIP4"
+	u8 ip[4];       // 0.0.0.0: Let the server choose.
+} NetWantedIp;
+
+extern volatile NetWantedIp g_netWantedIp;
+
 // The seed should be random.
 void netInit(const u8 mac[6], const u32 seed, const NetSendFunc send, const NetUdpFunc udp);
 

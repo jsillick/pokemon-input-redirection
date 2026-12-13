@@ -12,6 +12,7 @@
 #include "wifi/wpa.h"
 #include "wifi/wpa_crypto.h"
 #include "wifi/input_redirection.h"
+#include "wifi/net.h"
 
 #ifdef __ARM11__
 u32 g_ioBase;
@@ -156,7 +157,7 @@ static void dhcp(const u8 *req, u8 type)
 	static const u8 all[4] = {255, 255, 255, 255}, bc[6] = {255, 255, 255, 255, 255, 255};
 	udp(ROUTER, all, bc, 67, 68, d, sizeof(d), false);
 }
-static u32 disconnects, boots;
+static u32 disconnects, boots, discovers[2];
 static bool arpAnswers; static u32 questions;
 static void fromHost(const u8 *f)
 {
@@ -229,8 +230,10 @@ static void fromHost(const u8 *f)
 		if(keysSet < 2) FAIL("DHCP before keys");
 		const u8 t = p[28 + 242];
 		// Discover, request and renewal must look like the ones of the 3DS system.
-		const u8 *o = p + 28 + 240, *cid = NULL, *name = NULL, *params = NULL;
-		for(; *o != 255; o += 2 + o[1]) { if(*o == 61) cid = o; if(*o == 12) name = o; if(*o == 55) params = o; }
+		const u8 *o = p + 28 + 240, *cid = NULL, *name = NULL, *params = NULL, *req = NULL;
+		for(; *o != 255; o += 2 + o[1]) { if(*o == 61) cid = o; if(*o == 12) name = o; if(*o == 55) params = o; if(*o == 50) req = o; }
+		if(t == 1 && (g_netWantedIp.ip[0] == 0 ? req != NULL : req == NULL || req[1] != 4 || memcmp(req + 2, (u8*)g_netWantedIp.ip, 4) != 0)) FAIL("wanted address");
+		if(t == 1) discovers[g_netWantedIp.ip[0] != 0]++;
 		if(cid == NULL || cid[1] != 7 || cid[2] != 1 || memcmp(cid + 3, MAC, 6) != 0) FAIL("client ID");
 		if(name == NULL || name[1] != 12 || memcmp(name + 2, "Nintendo 3DS", 12) != 0) FAIL("host name");
 		if(params == NULL || params[1] != 6 || memcmp(params + 2, "\x01\x03\x06\x0F\x1C\x21", 6) != 0) FAIL("parameters");
@@ -415,7 +418,9 @@ int main(void)
 #endif
 	groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; wifiStop(); CHECK(wifiGetIp() == NULL);
 	// With firmware upload.
-	setFirmware(); connectOk(); wifiStop();
+	// The server may still give us another address than the wanted one.
+	g_netWantedIp.ip[0] = 192; g_netWantedIp.ip[1] = 168; g_netWantedIp.ip[2] = 1; g_netWantedIp.ip[3] = 206;
+	setFirmware(); connectOk(); wifiStop(); CHECK(discovers[0] > 0 && discovers[1] > 0);
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
 #ifdef __ARM11__

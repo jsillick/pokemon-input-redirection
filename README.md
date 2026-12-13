@@ -89,6 +89,14 @@ python3 tools/make_gbaremote.py core/bin/remote_arm11.bin wifi_fw.bin .
 
 It asks for the name and password of your network. Use `--ssid` up to 3 times to add several. Then copy `GBAREMOTE.BIN` to the root of the SD card. **Anyone who has this file can join your network.** It contains the WPA2 key, but not the password itself.
 
+### Always the same IP address
+
+The 3DS system remembers an address and asks the router for it after each start. Games don't know which one that is, so they may get another one. To prevent that, turn the console off and on, look at the address in ftpd and set it in your files:
+
+```sh
+python3 tools/set_ip.py 192.168.1.206 DSREMOTE.BIN GBAREMOTE.BIN
+```
+
 ## Contents
 
 | Folder | Contents |

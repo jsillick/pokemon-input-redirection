@@ -129,6 +129,10 @@ typedef enum
 } DhcpState;
 
 
+// The 3DS system always asks for the same address, no matter which one it got in between. We can't find out which one
+// that is, so the user can set it.
+volatile NetWantedIp g_netWantedIp __attribute__((section(".data"), aligned(4))) = {{'D', 'S', 'R', 'W', 'A', 'N', 'T', 'E', 'D', 'I', 'P', '4'}, {0}};
+
 static const u8 g_broadcastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const u8 g_broadcastIp[4] = {255, 255, 255, 255};
 static const u8 g_noIp[4] = {0};
@@ -264,6 +268,12 @@ static void sendDhcp(const u8 type)
 	if(type == DHCP_REQUEST && !renew) opt = addOption(opt, OPT_SERVER_ID, g_net.serverId, 4);
 	opt = addOption(opt, OPT_CLIENT_ID, clientId, sizeof(clientId));
 	if(type == DHCP_REQUEST && !renew) opt = addOption(opt, OPT_REQUESTED_IP, g_net.ip, 4);
+	if(type == DHCP_DISCOVER)
+	{
+		u8 wanted[4];
+		for(u32 i = 0; i < 4; i++) wanted[i] = g_netWantedIp.ip[i];
+		if(memcmp(wanted, g_noIp, 4) != 0) opt = addOption(opt, OPT_REQUESTED_IP, wanted, 4);
+	}
 	opt = addOption(opt, OPT_HOST_NAME, hostName, sizeof(hostName) - 1);
 	opt = addOption(opt, OPT_PARAMETERS, parameters, sizeof(parameters));
 	*opt++ = OPT_END;

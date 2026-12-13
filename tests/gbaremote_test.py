@@ -4,6 +4,7 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(root, 'tools'))
 from make_gbaremote import make_file, make_network
+from set_ip import set_ip
 
 # The example of the 802.11i standard.
 net = make_network('IEEE', 'password')
@@ -22,7 +23,12 @@ assert size == len(out) and size % 32 == 0 and data % 4 == 0 and start < len(cor
 assert out[20:len(core)] == core[20:] and not any(out[len(core):data])
 assert out[data:data + 68] == net and not any(out[data + 68:data + 204])
 assert struct.unpack_from('<I', out, data + 204)[0] == len(fw) and out[data + 208:data + 208 + len(fw)] == fw
-for bad in (lambda: make_file(out, fw, [net]), lambda: make_file(core, b'1234', [net]), lambda: make_network('a', 'short')):
+changed = set_ip(out, '192.168.1.206')
+assert len(changed) == len(out) and set_ip(changed, '0.0.0.0') == out
+assert sum(a != b for a, b in zip(changed, out)) == 4 and bytes((192, 168, 1, 206)) in changed
+dsi = open(os.path.join(root, 'core/bin/core_3ds.bin'), 'rb').read()
+assert set_ip(dsi, '10.0.0.1') != dsi
+for bad in (lambda: set_ip(fw, '10.0.0.1'), lambda: set_ip(out, '10.0.0'), lambda: make_file(out, fw, [net]), lambda: make_file(core, b'1234', [net]), lambda: make_network('a', 'short')):
     try: bad()
     except ValueError: continue
     raise AssertionError('not rejected')
