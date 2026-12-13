@@ -171,6 +171,15 @@ static void runCore(const u32 lines)
 	run(DSR_RUN(frames, lines));
 }
 
+// The game has a second function for the touch screen hardware of the DSi. It is in the part of its code that only
+// exists in DSi mode. The game (or nds-bootstrap) decides which one is used.
+static void patchTouch(void)
+{
+	const bool twl = *(vu8*)0x02FFE1BF & BIT(0);
+	if(twl && (dsrTpScan(0x03000000, 0x03037000) || dsrTpScan(0x037C0000, 0x037F8000))) return;
+	dsrTpPatch();
+}
+
 static u32 dsrTouched(void)
 {
 	return g_hostStatus.state == RUNNING ? g_shared.touch : 0;
@@ -204,7 +213,7 @@ static void newVblank(void)
 			// Before the core switches off the radio of the DS.
 			dsrWlPatch();
 			if(dsrWl.entry == 0) dsrWlScan(0x03000000, 0x03037000); // DSi WRAM, depends on the game.
-			dsrTpPatch();
+			patchTouch();
 			g_hostStatus.state = CONNECTING;
 			break;
 
