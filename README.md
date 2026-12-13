@@ -1,16 +1,28 @@
 # ds-remote-input
 
-Play DS games on a 3DS console with a controller over Wi-Fi.
+Play DS, DSi and GBA games on a 3DS console with a controller over Wi-Fi.
 
-This is the Wi-Fi part: a small program for the ARM7 of the DS that connects to your network and receives buttons, stick and touch in the format of Luma3DS's InputRedirection, so existing apps for it work. It's loaded by the [`remote-input` branch of this nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input), which passes the input on to the game.
+This is the Wi-Fi part: a small program that runs next to the game, connects to your network and receives buttons, stick and touch in the format of Luma3DS's InputRedirection, so existing apps for it work. The programs that start the games load it from the SD card if it's there. Without the file they work as usual.
 
-**Anyone on your network can control the game while this is active, and close it or turn off the console with the newest version.** There is no password because the apps don't support it. Only use it in networks you trust.
+| Games | Started with | File |
+|---|---|---|
+| DS games, also in DSi mode | [nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input-dsi-mode) (branch `remote-input-dsi-mode`) | `DSREMOTE.BIN` |
+| GBA games from the HOME Menu | [Luma3DS fork](https://github.com/jsillick/Luma3DS/tree/agb-remote-input-loader) (branch `agb-remote-input-loader`) | `GBAREMOTE.BIN` |
+| GBA games from the SD card | [open_agb_firm fork](https://github.com/jsillick/open_agb_firm/tree/remote-input-loader) (branch `remote-input-loader`) | `GBAREMOTE.BIN` |
 
-This is an unofficial project. Please don't report problems with it to the developers of nds-bootstrap or Luma3DS.
+You only need the ones for the games you want to play. You have to [make the files yourself](#building) because they contain Nintendo's Wi-Fi firmware.
+
+**Anyone on your network can control the game while this is active, and close it or turn off the console.** There is no password because the apps don't support it. Only use it in networks you trust.
+
+This is an unofficial project. Please don't report problems with it to the developers of nds-bootstrap, Luma3DS or open_agb_firm.
 
 ## Status
 
-Tested on a New Nintendo 2DS XL with games started from the SD card:
+So far this has only been tested on a New Nintendo 2DS XL.
+
+### DS games
+
+Tested with games started from the SD card:
 
 | Game | Buttons and stick | Touch |
 |---|---|---|
@@ -22,8 +34,8 @@ Tested on a New Nintendo 2DS XL with games started from the SD card:
 
 Limits:
 - **The wireless features of DS games don't work at all**, neither local nor online. See [below](#wireless-features-of-ds-games).
-- It connects about 5 seconds after the game starts. If the connection is lost, it connects again by itself, usually within a few seconds. It gives up after about 7 minutes without success, or if the first connection fails.
-- Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons and touch work. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
+- It connects about 5 seconds after the game starts. The sound may stop for a moment then. After a reset with the in-game menu it takes 10 to 20 seconds. If the connection is lost, it connects again by itself, usually within a few seconds. It gives up after about 7 minutes without success, or if the first connection fails.
+- Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons, touch, HOME, POWER and reset work. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
 - HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote. HOME again goes to the HOME Menu of the 3DS. The menu also shows the address for your app. Some games don't allow the in-game menu, there HOME must be pressed twice. POWER does the same as the button of the console: The 3DS closes the game and offers to turn off or go to the HOME Menu. **Progress that isn't saved is lost.** The remote can't use the dialogs of the 3DS because the game and remote input are paused while they are open. It connects again afterwards.
 
@@ -52,7 +64,13 @@ Good to know:
 
 ### GBA games
 
-Programs that run GBA games on the 3DS can load `GBAREMOTE.BIN` from the root of the SD card. You make this file yourself. It contains the program, your network and the Wi-Fi firmware, so nothing else is needed. The first test with open_agb_firm on a New Nintendo 2DS XL worked. See [include/remote_input_arm11.h](include/remote_input_arm11.h) for how to load it.
+Both Luma3DS and open_agb_firm use the same `GBAREMOTE.BIN` in the root of the SD card. It contains the program, your network and the Wi-Fi firmware, so nothing else is needed. The limits for networks are the same as for DS games, but you choose the networks when you make the file. The stick works as the D-pad.
+
+**Luma3DS:** Start InputRedirection in Rosalina's miscellaneous options before you start the game. About 5 seconds after the start of the game it begins to connect, then the bottom screen shows the address for your app or what went wrong. HOME and POWER on the remote do the same as the buttons of the console, and the remote also works in the dialog that HOME opens. `wifi.ini` and `wifi_fw.bin` of the older branch `agb-remote-input` are not used anymore.
+
+**open_agb_firm:** It connects before the game starts and shows the address. If that fails, the game starts without remote input. POWER on the remote turns off the console, like its own button. HOME does nothing.
+
+If you want to support this in another program, see [include/remote_input_arm11.h](include/remote_input_arm11.h) for how to load the file.
 
 ## Wi-Fi firmware
 
@@ -68,10 +86,15 @@ This creates `wifi_fw.bin`, which you need for the next section. It only reads f
 
 ## Building
 
-You need devkitARM and Python 3.
+You need devkitARM, Python 3 and `wifi_fw.bin` from the section above. Build the program first:
 
 ```sh
 make -C core
+```
+
+### For DS games
+
+```sh
 python3 tools/make_dsremote.py core/bin/core_3ds.bin wifi_fw.bin .
 ```
 
@@ -79,9 +102,11 @@ Then copy these to the root of the SD card:
 - `DSREMOTE.BIN`: the program and the Wi-Fi firmware
 - `DSREMOTE.LOG`: an empty file for the status log. It contains no network names or keys.
 
-Build nds-bootstrap from the branch above and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. Turn InputRedirection off in Rosalina before you start a DS game.
+Build nds-bootstrap from the branch [above](#ds-remote-input) and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. Turn InputRedirection off in Rosalina before you start a DS game.
 
-For GBA games:
+If you update one of them, build the other one again too. In DSi mode nds-bootstrap ignores a `DSREMOTE.BIN` that doesn't match, and the in-game menu shows no status for remote input then.
+
+### For GBA games
 
 ```sh
 python3 tools/make_gbaremote.py core/bin/remote_arm11.bin wifi_fw.bin .
@@ -89,32 +114,36 @@ python3 tools/make_gbaremote.py core/bin/remote_arm11.bin wifi_fw.bin .
 
 It asks for the name and password of your network. Use `--ssid` up to 3 times to add several. Then copy `GBAREMOTE.BIN` to the root of the SD card. **Anyone who has this file can join your network.** It contains the WPA2 key, but not the password itself.
 
+Then build Luma3DS or open_agb_firm from the branch [above](#ds-remote-input). For Luma3DS replace `boot.firm` in the root of the SD card. **Keep a copy of the original**, the console can't start from the SD card without a working one.
+
 ### Always the same IP address
 
-The 3DS system remembers an address and asks the router for it after each start. Games don't know which one that is, so they may get another one. To prevent that, turn the console off and on, look at the address in ftpd and set it in your files:
+The 3DS system remembers an address and asks the router for it after each start. Games don't know which one that is, so they may get another one. To prevent that, turn the console off and on, look at the address in ftpd and set it in your files. Use your own address instead of the one in this example:
 
 ```sh
-python3 tools/set_ip.py 192.168.1.206 DSREMOTE.BIN GBAREMOTE.BIN
+python3 tools/set_ip.py 192.168.1.50 DSREMOTE.BIN GBAREMOTE.BIN
 ```
+
+Do this again each time you make the files. The router may still decide differently. A reservation in its settings is the safest way.
 
 ## Contents
 
 | Folder | Contents |
 |---|---|
 | `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. `source/wifi` is shared, `source/arm7` is for DS games and `source/arm11` for GBA games. |
-| `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy) and `remote_input_arm11.h` for GBA games. |
+| `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy) and `remote_input_arm11.h` for GBA games (the forks of Luma3DS and open_agb_firm have copies of both). |
 | `test` | Test program for the console without a game. Needs libnds, and another homebrew `.cia` as a template (`CIA_TEMPLATE`, see `tools/make_cia.py`). |
 | `tests` | Tests for the PC. `tests/run.sh` runs the Wi-Fi code against a simulated chip. The tests in `tests/wl` need code from the games, which isn't included. |
 | `tools` | Scripts that create the files for the SD card. |
 
 ## Credits
 
-- The Wi-Fi code comes from the GBA remote input in [jsillick/Luma3DS](https://github.com/jsillick/Luma3DS) (branch `agb-remote-input`), and before that from [jsillick/open_agb_firm](https://github.com/jsillick/open_agb_firm).
+- The Wi-Fi code comes from the GBA remote input in [jsillick/Luma3DS](https://github.com/jsillick/Luma3DS) (older branch `agb-remote-input`), and before that from [jsillick/open_agb_firm](https://github.com/jsillick/open_agb_firm).
 - [DSiWifi](https://github.com/shinyquagsire23/dsiwifi) by Max Thomas: startup of the Wi-Fi chip, message and command formats.
 - [libn3ds](https://github.com/profi200/libn3ds) by profi200: SDIO controller code.
 - [Luma3DS](https://github.com/LumaTeam/Luma3DS) by Aurora Wright, TuxSH and contributors: helper files and the InputRedirection format.
 - [calico](https://github.com/devkitPro/calico) by devkitPro: reference for the startup of the Wi-Fi chip.
-- [nds-bootstrap](https://github.com/DS-Homebrew/nds-bootstrap) by the DS-Homebrew team, which makes all of this possible.
+- [nds-bootstrap](https://github.com/DS-Homebrew/nds-bootstrap) by the DS-Homebrew team, which makes remote input for DS games possible.
 
 Much of the code was written with the help of AI (Claude).
 
