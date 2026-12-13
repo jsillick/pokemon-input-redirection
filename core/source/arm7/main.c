@@ -17,6 +17,7 @@
 #define STACK_WORDS    (0x2000u / 4)
 #define STACK_PATTERN  (0x5AC3C35Au)
 #define RETRY_MS       (5000u)
+#define STABLE_MS      (60000u)
 
 void coSwitch(void **oldSp, void *newSp);
 
@@ -167,6 +168,9 @@ static void coMain(void)
 {
 	u32 variant = 0;
 	bool worked = false;
+	// After losing the connection. The game gets slower during each try, so wait longer each time.
+	static const u8 retrySeconds[5] = {1, 5, 15, 30, 60};
+	u32 retries = 0;
 	if(!isConfigured()) g_shared.error = DSR_ERR_NO_CONFIG;
 
 	while(true)
@@ -189,7 +193,8 @@ static void coMain(void)
 			g_shared.maxLines = 0;
 			worked = true;
 
-			u32 last = getMs();
+			const u32 connected = getMs();
+			u32 last = connected;
 			while(res == 0)
 			{
 				coYield();
@@ -199,6 +204,7 @@ static void coMain(void)
 				res = wifiUpdate(now - last);
 				last = now;
 			}
+			if(last - connected >= STABLE_MS) retries = 0;
 		}
 
 		coBlock(false);
@@ -216,8 +222,14 @@ static void coMain(void)
 		}
 		g_shared.failures++;
 
+		u32 delay = RETRY_MS;
+		if(worked)
+		{
+			delay = retrySeconds[retries] * 1000u;
+			if(retries < sizeof(retrySeconds) - 1) retries++;
+		}
 		const u32 failed = getMs();
-		while(getMs() - failed < RETRY_MS && g_shared.stop == 0) coYield();
+		while(getMs() - failed < delay && g_shared.stop == 0) coYield();
 	}
 }
 

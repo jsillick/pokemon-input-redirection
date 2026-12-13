@@ -22,7 +22,7 @@ Tested on a New Nintendo 2DS XL with games started from the SD card:
 
 Limits:
 - **The wireless features of DS games don't work at all**, neither local nor online. See [below](#wireless-features-of-ds-games).
-- It connects once, about 5 seconds after the game starts. It doesn't connect again if the connection is lost.
+- It connects about 5 seconds after the game starts. If the connection is lost, it connects again by itself (the game may run slower for a few seconds). It gives up after about 7 minutes without success, or if the first connection fails.
 - Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons and touch work. HOME and POWER on the remote don't work in DSi mode yet. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
 - HOME and POWER on the remote (press twice) are new and haven't been tested on a console.

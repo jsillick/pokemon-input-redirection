@@ -21,6 +21,7 @@
 #define START_FRAME     (300u) // The game has finished its startup checks by then.
 #define CONNECT_LINES   (200u) // Of 263. The rest is for the game.
 #define CONNECT_FRAMES  (900u)
+#define RECONNECT_TRIES (10u)  // Takes about 7 minutes because the core waits longer after each one.
 #define KEY_LINES       (20u)  // Only used if many packets are waiting.
 #define KEY_LAST_LINE   (165u) // So we never run in the VBlank. The game updates its graphics there.
 #define VBLANK_LINES    (6u)   // If the game doesn't read its buttons often enough.
@@ -78,6 +79,8 @@ struct
 const u32 g_hostStatusSize = sizeof(g_hostStatus);
 
 static DsrHostConfig g_config;
+static bool g_worked = false;
+static u32 g_lostFailures; // Value of g_shared.failures when the connection was lost.
 
 static void readRegs(WifiRegs *const out)
 {
@@ -217,6 +220,7 @@ static void newVblank(void)
 			g_hostStatus.state = CONNECTING;
 			break;
 
+		// Also while waiting for the next try. The core returns immediately then.
 		// Never stop the game completely. It may show an error if the ARM7 doesn't answer for some seconds.
 		case CONNECTING:
 			dsrWlCheck();
@@ -224,8 +228,13 @@ static void newVblank(void)
 			run(CONNECT_LINES);
 			if(g_shared.connected)
 			{
+				g_worked = true;
 				g_hostStatus.state   = RUNNING;
 				g_hostStatus.lastRun = dsrFrame;
+			}
+			else if(g_worked)
+			{
+				if(g_shared.failures - g_lostFailures >= RECONNECT_TRIES) g_hostStatus.state = OFF;
 			}
 			else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= 2) g_hostStatus.state = OFF;
 			break;
@@ -238,8 +247,12 @@ static void newVblank(void)
 				runCore(VBLANK_LINES);
 				g_hostStatus.vblankRuns++;
 			}
-			// Connecting again would stop the game for too long.
-			if(!g_shared.connected) g_hostStatus.state = OFF;
+			// For example after the HOME Menu dialog of the 3DS. It stops everything here, including us.
+			if(!g_shared.connected)
+			{
+				g_lostFailures = g_shared.failures;
+				g_hostStatus.state = CONNECTING;
+			}
 			break;
 	}
 	updateStatus();

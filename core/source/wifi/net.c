@@ -54,6 +54,9 @@
 #define RETRY_MS            (2000u)
 #define RENEW_RETRY_MS      (60000u)
 #define REQUEST_TRIES       (4u)
+#define LINK_IDLE_MS        (5000u)  // Without packets for us.
+#define LINK_RETRY_MS       (1000u)
+#define LINK_TRIES          (5u)
 #define MIN_LEASE_SECONDS   (60u)
 #define MAX_LEASE_SECONDS   (86400u) // We just renew more often with longer ones.
 
@@ -145,6 +148,12 @@ static struct
 	u32 tries;
 	u32 leaseLeft;  // Ms.
 	u32 leaseMs;
+
+	// Nobody tells us if the AP has forgotten us, for example while the console was paused. So ask the DHCP server for
+	// its MAC address if it's quiet. Not all networks have it in reach. Only trust this if it answered before.
+	bool linkAnswered;
+	u32 linkTimer;  // Ms until the next question.
+	u32 linkTries;
 } g_net;
 
 
@@ -299,6 +308,30 @@ u32 netGetState(void)
 	return g_net.state;
 }
 
+bool netIsLost(void)
+{
+	return g_net.linkAnswered && g_net.linkTries > LINK_TRIES;
+}
+
+static void linkAlive(void)
+{
+	g_net.linkTimer = LINK_IDLE_MS;
+	g_net.linkTries = 0;
+}
+
+static void linkTick(const u32 ms)
+{
+	if(g_net.linkTimer > ms)
+	{
+		g_net.linkTimer -= ms;
+		return;
+	}
+
+	g_net.linkTries++;
+	g_net.linkTimer = (g_net.linkAnswered ? LINK_RETRY_MS : LINK_IDLE_MS);
+	if(!netIsLost()) sendArp(g_broadcastMac, ARP_REQUEST, g_noMac, g_net.serverId);
+}
+
 const u8* netGetIp(void)
 {
 	return (g_net.state >= STATE_BOUND ? g_net.ip : NULL);
@@ -352,6 +385,8 @@ static void handleDhcp(const u8 *const data, const u32 size)
 		g_net.leaseMs   = lease * 1000;
 		g_net.leaseLeft = g_net.leaseMs;
 		g_net.timer     = g_net.leaseMs / 2;
+		g_net.linkTimer = LINK_RETRY_MS;
+		g_net.linkTries = 0;
 
 		// Tell everyone about our address so they don't use an outdated one.
 		sendArp(g_broadcastMac, ARP_REQUEST, g_noMac, g_net.ip);
@@ -363,9 +398,16 @@ static void handleArp(const u8 *const data, const u32 size)
 {
 	static const u8 start[6] = {0, 1, ETH_TYPE_IPV4>>8, ETH_TYPE_IPV4 & 0xFFu, 6, 4};
 	const Arp *const arp = (const Arp*)data;
-	if(size < sizeof(Arp) || memcmp(arp, start, sizeof(start)) != 0 || getBe16(arp->operation) != ARP_REQUEST) return;
+	if(size < sizeof(Arp) || memcmp(arp, start, sizeof(start)) != 0) return;
+	if(netGetIp() == NULL || memcmp(arp->dstIp, g_net.ip, 4) != 0) return;
 
-	if(netGetIp() != NULL && memcmp(arp->dstIp, g_net.ip, 4) == 0)
+	const u32 operation = getBe16(arp->operation);
+	if(operation == ARP_REPLY && memcmp(arp->srcIp, g_net.serverId, 4) == 0)
+	{
+		g_net.linkAnswered = true;
+		linkAlive();
+	}
+	else if(operation == ARP_REQUEST)
 		sendArp(arp->srcMac, ARP_REPLY, arp->srcMac, arp->srcIp);
 }
 
@@ -401,7 +443,11 @@ static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, 
 	{
 		if(getBe16(udp->srcPort) == DHCP_SERVER_PORT) handleDhcp(data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
-	else if(forUs) g_net.udp(port, data + sizeof(Udp), udpSize - sizeof(Udp));
+	else if(forUs)
+	{
+		linkAlive();
+		g_net.udp(port, data + sizeof(Udp), udpSize - sizeof(Udp));
+	}
 }
 
 static void handleIp(const u8 srcMac[6], const u8 *const data, const u32 size)
@@ -437,6 +483,7 @@ void netTick(const u32 ms)
 			return;
 		}
 		g_net.leaseLeft -= ms;
+		linkTick(ms);
 	}
 
 	if(g_net.timer > ms)

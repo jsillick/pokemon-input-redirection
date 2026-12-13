@@ -345,6 +345,7 @@ u32 wifiUpdate(const u32 ms)
 		netTick(ms);
 		inputRedirectionTick(ms);
 		res = g_sendError;
+		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
 	}
 	if(res != 0) turnOff(); // Don't wait for a broken connection.
 

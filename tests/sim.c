@@ -150,6 +150,7 @@ static void dhcp(const u8 *req, u8 type)
 	static const u8 all[4] = {255, 255, 255, 255}, bc[6] = {255, 255, 255, 255, 255, 255};
 	udp(ROUTER, all, bc, 67, 68, d, sizeof(d), false);
 }
+static bool arpAnswers; static u32 questions;
 static void fromHost(const u8 *f)
 {
 	const u8 ep = f[0], *const d = f + 6; const u32 s = f[2] | f[3]<<8; u16 id; memcpy(&id, d, 2);
@@ -222,7 +223,16 @@ static void fromHost(const u8 *f)
 		if(memcmp(p + 28 + 12, OURS, 4) == 0) { if(t != 3 || memcmp(p + 12, OURS, 4) != 0) FAIL("renewal"); renewals++; }
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
-	else if(type != 0x806) FAIL("type %X", type);
+	else if(type == 0x806)
+	{
+		if(p[7] == 1 && memcmp(p + 24, ROUTER, 4) == 0)
+		{
+			questions++;
+			u8 a[28] = {0, 1, 8, 0, 6, 4, 0, 2}; memcpy(a + 8, AP, 6); memcpy(a + 14, ROUTER, 4); memcpy(a + 18, MAC, 6); memcpy(a + 24, OURS, 4);
+			if(arpAnswers) ethFrom(AP, MAC, 0x806, a, 28);
+		}
+	}
+	else FAIL("type %X", type);
 }
 static bool stubRan, lzDone; static u32 lzPos, lzWant;
 static void bmi(void)
@@ -372,6 +382,13 @@ int main(void)
 	dhcpSilent = false; MINUTES(60); CHECK(memcmp(wifiGetIp(), OURS, 4) == 0);
 	input(0xFFD, 0x2000000, 0x800800, false); step(1); CHECK(inputRedirectionGetPressed() == 2);
 	printf("key changes and renewals OK\n");
+	// The router never answered until now, so that didn't count as a lost connection.
+	CHECK(questions > 100); arpAnswers = true; step(60 * 12); questions = 0; MINUTES(1); CHECK(questions >= 10 && questions <= 13);
+	questions = 0; for(int i = 0; i < 600; i++) { input(0xFFE, 0x2000000, 0x800800, false); step(1); } CHECK(questions == 0); // Not needed while playing.
+	arpAnswers = false; step(60 * 7); CHECK(questions >= 2); arpAnswers = true; step(60 * 5); // Some lost packets.
+	arpAnswers = false; u32 lost = 0, lostRes = 0; while(lostRes == 0 && lost < 2000) { coYield(); lostRes = wifiUpdate(17); lost++; }
+	printf("lost: res %u after %u frames\n", lostRes, lost); CHECK(lostRes == WIFI_ERR_LOST && lost > 60 * 4 && lost < 60 * 12); CHECK(wifiGetIp() == NULL);
+	arpAnswers = true; groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; connectOk(); step(60 * 20);
 	groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; wifiStop(); CHECK(wifiGetIp() == NULL);
 	// With firmware upload.
 	setFirmware(); connectOk(); wifiStop();

@@ -46,6 +46,9 @@ void netHandle(const u8 src[6], const u16 type, const u8 *const data, const u32 
 // Must be called regularly with the passed time.
 void netTick(const u32 ms);
 
+// True if the network doesn't answer anymore. Connect again.
+bool netIsLost(void);
+
 // Returns our address or NULL if we don't have one (yet).
 const u8* netGetIp(void);
 u32 netGetState(void); // Debugging.

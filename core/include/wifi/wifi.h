@@ -32,6 +32,7 @@ extern "C"
 #define WIFI_ERR_SECURITY      (10u) // The network doesn't support WPA2-PSK with AES or requires WPA3.
 #define WIFI_ERR_DISCONNECTED  (11u)
 #define WIFI_ERR_HANDSHAKE     (12u) // The AP sent bad keys or security settings.
+#define WIFI_ERR_LOST          (15u) // The network doesn't answer anymore.
 
 typedef enum
 {
