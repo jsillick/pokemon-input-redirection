@@ -284,8 +284,13 @@ static u32 startAll(void)
 	g_status.step = WIFI_STEP_POWER;
 	TRY(AR6K_powerOn());
 	TRY(AR6K_sdioInit());
+#ifdef __ARM11__
+	TRY(AR6K_sdioEnableFunc1());
+	TRY(AR6K_sdioSetupBus());
+#else
 	TRY(AR6K_sdioSetupBus());
 	TRY(AR6K_sdioEnableFunc1());
+#endif
 
 	g_status.step = WIFI_STEP_FIRMWARE;
 	Ar6kBootInfo info;

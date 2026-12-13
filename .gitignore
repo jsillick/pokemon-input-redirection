@@ -8,6 +8,7 @@ logs/
 # Contain code from Nintendo. Never share them.
 wifi_fw.bin
 DSREMOTE.BIN
+GBAREMOTE.BIN
 *.code
 *.app
 DSREMOTE.LOG

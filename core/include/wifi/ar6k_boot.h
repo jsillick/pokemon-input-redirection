@@ -31,6 +31,7 @@ extern "C"
 #define AR6K_ERR_OVERFLOW  (4u) // The chip didn't empty the mailbox fast enough.
 #define AR6K_ERR_RESET     (5u) // The chip didn't restart.
 #define AR6K_ERR_BOARD     (6u) // The board data is invalid.
+#define AR6K_ERR_FW_FILE   (14u) // ARM11 only: The firmware is missing or invalid.
 
 // Chip RAM with parameters shared between the firmware and us.
 #define AR6K_HOST_INTEREST  (0x520000u)
@@ -50,7 +51,8 @@ u32 AR6K_mboxRead32(u32 *const out);
 // Asks the boot ROM for the chip version. Only before the firmware is started.
 u32 AR6K_bmiGetTargetId(u32 *const version, u32 *const type);
 
-// Restarts the firmware that is already in the chip's RAM. Function 1 must be enabled.
+// Uploads the firmware and starts it. On ARM7 it restarts the one that is already in the chip's RAM if there is none.
+// Function 1 must be enabled.
 u32 AR6K_restartFirmware(Ar6kBootInfo *const info);
 
 #ifdef __cplusplus

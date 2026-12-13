@@ -8,10 +8,14 @@
 #include "platform.h"
 #include "drivers/tmio.h"
 #include "wifi/wifi.h"
+#include "wifi/ar6k_boot.h"
 #include "wifi/wpa.h"
 #include "wifi/wpa_crypto.h"
 #include "wifi/input_redirection.h"
 
+#ifdef __ARM11__
+u32 g_ioBase;
+#endif
 DsrShared g_shared;
 static DsrTry simTry;
 DsrTry* curTry(void) { return &simTry; }
@@ -254,7 +258,17 @@ static void wr(u32 a, u8 v)
 	else FAIL("write %X", a);
 }
 bool TMIO_present(void) { return true; }
-void TMIO_init(void) {} void TMIO_deinit(void) {}
+#ifdef __ARM11__
+// The chip was reset before this.
+void TMIO_init(void)
+{
+	if(*(vu8*)(g_ioBase + 0x40180) != 1 || *(vu16*)(g_ioBase + 0x47014) != 0 || *(vu16*)(g_ioBase + 0x47028) != 1) FAIL("power");
+	selected = running = stubRan = lzDone = false; bmiSize = bmiOutPos = bmiOutSize = 0; memset(hostInterest, 0, sizeof(hostInterest)); memset(func0, 0, sizeof(func0));
+}
+#else
+void TMIO_init(void) {}
+#endif
+void TMIO_deinit(void) {}
 void TMIO_initPort(TmioPort *const p, const u8 n) { memset(p, 0, sizeof(*p)); p->portNum = n; }
 void TMIO_powerupSequence(TmioPort *const p) { (void)p; coYield(); }
 u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
@@ -291,13 +305,29 @@ static void connectOk(void)
 	printf("start: res %X step %u boot %u frames %u, polls %u, chip %X\n", r, st->step, st->bootStep, g_shared.frames - s, g_polls - p, g_shared.chipId);
 	CHECK(r == 0); CHECK(memcmp(wifiGetIp(), OURS, 4) == 0);
 }
+static void setFirmware(void)
+{
+	static u32 fw[9 + 400]; const u32 parts[9] = {0x57463641, 0x524C00, 1203, 0x53FE18, 8, 0x527000, 10, 0x524C00, 4}; memcpy(fw, parts, 36);
+	u8 *const fd = (u8*)&fw[9]; for(u32 i = 0; i < 1203; i++) fd[i] = i * 7; memcpy(&fd[1203], "DATA0000STUB000000ARGS", 22);
+	g_shared.firmware = (const u8*)fw; g_shared.firmwareSize = 36 + 1203 + 22; lzWant = 1203;
+}
 int main(void)
 {
 	aesInit();
+#ifdef __ARM11__
+	g_ioBase = 0x10100000;
+	if(mmap((void*)(uintptr_t)g_ioBase, 0x50000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
+	*(vu16*)(g_ioBase + 0x47014) = 1;
+	CHECK(wifiStart() == AR6K_ERR_FW_FILE);
+#else
 	// The register that selects the chip.
 	if(mmap((void*)0x4004000, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
 	*(vu16*)0x4004C04 = 0x101;
+#endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
+#ifdef __ARM11__
+	setFirmware();
+#endif
 	selected = false; connectOk();          // Chip not selected yet.
 	input(0xFFF & ~0x805u, 0x2000000, 0x800800, false); step(1);
 	CHECK(inputRedirectionGetPressed() == 0x805); CHECK(inputRedirectionGetTouch() == 0);
@@ -313,11 +343,13 @@ int main(void)
 	coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED); CHECK(inputRedirectionGetPressed() == 0); CHECK(wifiGetIp() == NULL);
 	connectOk(); wifiStop(); CHECK(wifiGetIp() == NULL);
 	// With firmware upload.
-	static u32 fw[9 + 400]; const u32 parts[9] = {0x57463641, 0x524C00, 1203, 0x53FE18, 8, 0x527000, 10, 0x524C00, 4}; memcpy(fw, parts, 36);
-	u8 *const fd = (u8*)&fw[9]; for(u32 i = 0; i < 1203; i++) fd[i] = i * 7; memcpy(&fd[1203], "DATA0000STUB000000ARGS", 22);
-	g_shared.firmware = (const u8*)fw; g_shared.firmwareSize = 36 + 1203 + 22; lzWant = 1203; connectOk(); wifiStop();
+	setFirmware(); connectOk(); wifiStop();
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
+#ifdef __ARM11__
+	CHECK(*(vu16*)(g_ioBase + 0x47014) == 1 && *(vu8*)(g_ioBase + 0x40180) == 0 && *(vu16*)(g_ioBase + 0x47028) == 0); // Like before.
+#else
 	CHECK(*(vu16*)0x4004C04 == 1);
+#endif
 	printf("OK\n"); return 0;
 }

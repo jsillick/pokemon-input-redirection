@@ -24,9 +24,13 @@ Limits:
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
 - HOME and POWER on the remote (press twice) are new and haven't been tested on a console.
 
+### GBA games
+
+Programs that run GBA games on the 3DS can load `GBAREMOTE.BIN` from the root of the SD card. You make this file yourself. It contains the program, your network and the Wi-Fi firmware, so nothing else is needed. **It hasn't been tested on a console yet.** See [include/remote_input_arm11.h](include/remote_input_arm11.h) for how to load it.
+
 ## Wi-Fi firmware
 
-The Wi-Fi chip needs Nintendo's firmware. **It isn't included and you must not share it**, and that includes every file that contains it: `wifi_fw.bin`, `DSREMOTE.BIN` and the test program's `.nds` and `.cia`.
+The Wi-Fi chip needs Nintendo's firmware. **It isn't included and you must not share it**, and that includes every file that contains it: `wifi_fw.bin`, `DSREMOTE.BIN`, `GBAREMOTE.BIN` and the test program's `.nds` and `.cia`.
 
 You have to dump it from your own console once. You need [GodMode9](https://github.com/d0k3/GodMode9), Python 3 and a copy of this repository.
 
@@ -51,12 +55,20 @@ Then copy these to the root of the SD card:
 
 Build nds-bootstrap from the branch above and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. Turn InputRedirection off in Rosalina before you start a DS game.
 
+For GBA games:
+
+```sh
+python3 tools/make_gbaremote.py core/bin/remote_arm11.bin wifi_fw.bin .
+```
+
+It asks for the name and password of your network. Use `--ssid` up to 3 times to add several. Then copy `GBAREMOTE.BIN` to the root of the SD card. **Anyone who has this file can join your network.** It contains the WPA2 key, but not the password itself.
+
 ## Contents
 
 | Folder | Contents |
 |---|---|
-| `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. |
-| `include` | Interface between the program and what loads it. The nds-bootstrap fork has a copy. |
+| `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. `source/wifi` is shared, `source/arm7` is for DS games and `source/arm11` for GBA games. |
+| `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy) and `remote_input_arm11.h` for GBA games. |
 | `test` | Test program for the console without a game. Needs libnds, and another homebrew `.cia` as a template (`CIA_TEMPLATE`, see `tools/make_cia.py`). |
 | `tests` | Tests for the PC. `tests/run.sh` runs the Wi-Fi code against a simulated chip. The tests in `tests/wl` need code from the games, which isn't included. |
 | `tools` | Scripts that create the files for the SD card. |

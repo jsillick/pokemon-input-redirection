@@ -6,6 +6,13 @@ OUT=$(mktemp -d)
 gcc -g -O1 -fsanitize=address,undefined -fno-sanitize=alignment -std=gnu11 -w -Icore/include -Iinclude -idirafter /usr/include \
 	-o "$OUT/sim" tests/sim.c core/source/wifi/*.c
 timeout 60 "$OUT/sim"
+echo "ARM11:"
+gcc -D__ARM11__ -g -O1 -fsanitize=address,undefined -fno-sanitize=alignment -std=gnu11 -w -Icore/include -Iinclude -idirafter /usr/include \
+	-o "$OUT/sim11" tests/sim.c core/source/wifi/*.c
+timeout 60 "$OUT/sim11"
+gcc -D__ARM11__ -g -std=gnu11 -w -Icore/include -Iinclude -idirafter /usr/include \
+	-o "$OUT/arm11" tests/arm11_test.c
+for t in "" config fw; do timeout 60 "$OUT/arm11" $t; done
 # Needs the changed nds-bootstrap (branch remote-input) next to this directory.
 HOST=../nds-bootstrap/retail/cardenginei/arm7/include/ds_remote_host.h
 if [ -f "$HOST" ]; then
@@ -14,4 +21,5 @@ if [ -f "$HOST" ]; then
 		-o "$OUT/exit" tests/exit_test.c core/source/wifi/input_redirection.c
 	"$OUT/exit"
 fi
+python3 tests/gbaremote_test.py "$OUT"
 rm -r "$OUT"

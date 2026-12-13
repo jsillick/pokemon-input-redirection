@@ -268,6 +268,7 @@ static u32 upload(const FwFile *const fw)
 	return bmiWriteMem32(AR6K_HOST_INTEREST + HI_DSET_LIST_HEAD, fw->parts[FW_DATA].addr);
 }
 
+#ifndef __ARM11__
 // Test only: Is the firmware still there?
 static u32 dumpRam(volatile u32 *const out)
 {
@@ -281,11 +282,13 @@ static u32 dumpRam(volatile u32 *const out)
 
 	return 0;
 }
+#endif
 
 // Same steps as calico (devkitPro) and DSiWifi (Max Thomas).
 static u32 restart(Ar6kBootInfo *const info)
 {
 	info->step = 1;
+#ifndef __ARM11__ // There the chip was just reset and is already in the boot ROM.
 	TRY(AR6K_diagRead32(SOC_CHIP_ID, &info->chipId));
 
 	// Back to the boot ROM. The RAM keeps its contents.
@@ -297,6 +300,7 @@ static u32 restart(Ar6kBootInfo *const info)
 	u32 cause;
 	TRY(AR6K_diagRead32(SOC_RESET_CAUSE, &cause));
 	if((cause & 7u) != 2) return AR6K_ERR_RESET;
+#endif
 
 	info->step = 3;
 	u32 version, type;
@@ -306,19 +310,28 @@ static u32 restart(Ar6kBootInfo *const info)
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_APP_HOST_INTEREST, 2));
 	TRY(bmiSetRegBits(SOC_LOCAL_SCRATCH0, 1u<<3));
 	TRY(bmiSetRegBits(SOC_SYSTEM_SLEEP, 1));
+#ifndef __ARM11__ // Not needed after a reset.
 	TRY(bmiWriteReg(SOC_CLOCK_CONTROL, 5));
+#endif
 	TRY(bmiWriteReg(SOC_CPU_CLOCK, 0));
 
 	// Turning function 1 off and on again (see AR6K_sdioInit()) damages the firmware in the RAM. In test 14 at least one
 	// bit was wrong. So don't rely on it.
 	info->step = 9;
 	const FwFile *const fw = getFirmware();
+#ifdef __ARM11__
+	if(fw == NULL) return AR6K_ERR_FW_FILE;
+#endif
 	if(fw != NULL) TRY(upload(fw));
+#ifndef __ARM11__
 	if(g_shared.failures == 0) TRY(dumpRam(&g_shared.ram[4]));
+#endif
 
 	info->step = 5;
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_IO_BLOCK_SIZE, AR6K_BLOCK_SIZE));
+#ifndef __ARM11__
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_YIELD_LIMIT, 0x63));
+#endif
 
 	info->step = 6;
 	const u32 cmd = BMI_DONE;
