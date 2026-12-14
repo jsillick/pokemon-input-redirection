@@ -230,11 +230,7 @@ static void patchWireless(void)
 		dsrWlPatch();
 		if(dsrWl.entry == 0) dsrWlScan(0x03000000, 0x03037000); // DSi WRAM, depends on the game.
 	}
-	else if(!dsrWlScan(0x037F8000, 0x0380F000))
-	{
-		if(valueBits & isSdk5) dsrWlScan(0x02FE0000, 0x02FFB000);
-		else                   dsrWlScan(0x027C0000, 0x027D8000);
-	}
+	else if(!dsrWlScan(0x037F8000, 0x0380F000)) dsrWlScanRam();
 }
 
 // In DSi mode the game connects the antenna to the radio of the DS while its wireless communication is on, for example
