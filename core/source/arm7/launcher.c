@@ -331,6 +331,7 @@ static bool prepare(const u32 *const header)
 		.saveTimer = &g_saveTimer,
 		.menu      = &g_menu
 	};
+	g_valueBits = g_title ? BIT(4) : 0; // DSi mode, see host.c.
 	g_shared.firmware     = (const u8*)__run_end__;
 	g_shared.firmwareSize = g_firmwareSize;
 	if(!g_title) hostUseLauncher();

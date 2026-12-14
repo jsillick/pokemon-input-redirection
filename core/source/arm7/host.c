@@ -41,7 +41,8 @@
 #define PM_POWER_OFF    BIT(6)
 #define MCU_DEVICE      (0x4Au)
 
-#define IGM_ACCESSIBLE  BIT(9)         // valueBits of nds-bootstrap.
+#define DSI_MODE        BIT(4)         // valueBits of nds-bootstrap. The launcher sets this one, too.
+#define IGM_ACCESSIBLE  BIT(9)
 #define OPEN_MENU       (0x4C4D4749u)  // "IGML"
 
 void run(uint32_t lines);
@@ -477,6 +478,18 @@ static void connect(void)
 	else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= 2) g_hostStatus.state = OFF;
 }
 
+// Games in DSi mode use the Wi-Fi chip themselves for Nintendo WFC, without the function in ds_remote_wl.h. That fails
+// because we use it, and the game asks for a reset. If the user agreement isn't accepted they refuse Nintendo WFC before
+// that and continue. This only changes the copy of the system settings in RAM.
+static void refuseWfc(void)
+{
+	if((*g_config.valueBits & DSI_MODE) == 0 || (*(vu8*)0x02FFFE12 & BIT(1)) == 0) return; // Unit code in the header.
+
+	const u32 settings = *(vu32*)0x02FFFDFC;
+	if(settings < 0x02000000 || settings >= 0x02FFFF00 || (settings & 3) != 0) return;
+	if(*(vu32*)settings & BIT(24)) *(vu32*)settings &= ~BIT(24);
+}
+
 static void newVblank(void)
 {
 	g_config.vblank();
@@ -499,6 +512,7 @@ static void newVblank(void)
 
 		case CONNECTING:
 			dsrWlCheck();
+			refuseWfc();
 			dsrTpCheck();
 			checkRadioSwitch();
 			connect();
@@ -506,6 +520,7 @@ static void newVblank(void)
 
 		case RUNNING:
 			dsrWlCheck();
+			refuseWfc();
 			dsrTpCheck();
 			checkRadioSwitch();
 			if(dsrFrame - g_hostStatus.lastRun > 2)
