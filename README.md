@@ -7,7 +7,7 @@ This is the Wi-Fi part: a small program that runs next to the game, connects to 
 | Games | Started with | File |
 |---|---|---|
 | DS games, also in DSi mode | [nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input-dsi-mode) (branch `remote-input-dsi-mode`) | `DSREMOTE.BIN` |
-| DS cartridges in DS mode | Luma3DS fork (test version, not published yet) | `DSREMOTE.BIN` |
+| DS cartridges in DS mode | [Luma3DS fork](https://github.com/jsillick/Luma3DS/tree/ds-remote-input-loader) (branch `ds-remote-input-loader`, also contains the GBA part) | `DSREMOTE.BIN` |
 | GBA games from the HOME Menu | [Luma3DS fork](https://github.com/jsillick/Luma3DS/tree/agb-remote-input-loader) (branch `agb-remote-input-loader`) | `GBAREMOTE.BIN` |
 | GBA games from the SD card | [open_agb_firm fork](https://github.com/jsillick/open_agb_firm/tree/remote-input-loader) (branch `remote-input-loader`) | `GBAREMOTE.BIN` |
 
