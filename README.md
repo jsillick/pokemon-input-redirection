@@ -7,8 +7,8 @@ This is the Wi-Fi part: a small program that runs next to the game, connects to 
 | Games | Started with | File |
 |---|---|---|
 | DS games, also in DSi mode | [nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap/tree/remote-input-dsi-mode) (branch `remote-input-dsi-mode`) | `DSREMOTE.BIN` |
-| DS cartridges in DS mode | [Luma3DS fork](https://github.com/jsillick/Luma3DS/tree/ds-remote-input-loader) (branch `ds-remote-input-loader`, also contains the GBA part) | `DSREMOTE.BIN` |
-| GBA games from the HOME Menu | [Luma3DS fork](https://github.com/jsillick/Luma3DS/tree/agb-remote-input-loader) (branch `agb-remote-input-loader`) | `GBAREMOTE.BIN` |
+| DS cartridges, also in DSi mode | [Luma3DS fork](https://github.com/jsillick/Luma3DS/tree/ds-remote-input-loader) (branch `ds-remote-input-loader`) | `DSREMOTE.BIN` |
+| GBA games from the HOME Menu | The same Luma3DS fork and branch | `GBAREMOTE.BIN` |
 | GBA games from the SD card | [open_agb_firm fork](https://github.com/jsillick/open_agb_firm/tree/remote-input-loader) (branch `remote-input-loader`) | `GBAREMOTE.BIN` |
 
 You only need the ones for the games you want to play. You have to [make the files yourself](#building) because they contain Nintendo's Wi-Fi firmware.
@@ -31,14 +31,19 @@ Tested with games started from the SD card with nds-bootstrap:
 | Pokémon Platinum | Works | Not tested |
 | Pokémon SoulSilver | Works | Works |
 | Pokémon Black | Works | Works |
+| Pokémon White 2 | Works | Works |
 | Super Mario 64 DS | Works | Works |
+| Mario Kart DS | Works | Works |
+| GoldenEye 007 | Works | Works |
 
 Limits:
 - **The wireless features of DS games don't work at all**, neither local nor online. See [below](#wireless-features-of-ds-games).
 - It connects about 5 seconds after the game starts. The sound may stop for a moment then. After a reset with the in-game menu it takes 10 to 20 seconds. If the connection is lost, it connects again by itself, usually within a few seconds. It gives up after about 7 minutes without success, or if the first connection fails.
-- Games with extra DSi features work in DS mode and in DSi mode. DSi mode is new and has only been tested with Pokémon Black, where buttons, touch, HOME, POWER and reset work, and with Pokémon White 2, where the C-Gear and reset work. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
+- Games with extra DSi features work in DS mode and in DSi mode. From the SD card, DSi mode is new and has only been tested with Pokémon Black, where buttons, touch, HOME, POWER and reset work, and with Pokémon White 2, where the C-Gear and reset work. If a game has problems there, make a RAM dump with the in-game menu and run `tools/read_ram_dump.py` on it.
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
-- HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote. HOME again goes to the HOME Menu of the 3DS. The menu also shows the address for your app. Some games don't allow the in-game menu, there HOME must be pressed twice. POWER does the same as the button of the console: The 3DS closes the game and offers to turn off or go to the HOME Menu. **Progress that isn't saved is lost.** The remote can't use the dialogs of the 3DS because the game and remote input are paused while they are open. It connects again afterwards.
+- HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote and also shows the address for your app. HOME again goes to the HOME Menu of the 3DS. **Progress that isn't saved is lost.** Some games don't allow the in-game menu, there HOME must be pressed twice.
+- POWER on the remote does the same as the button of the console: The 3DS closes the game and offers to turn off or go to the HOME Menu. **Progress that isn't saved is lost** here, too.
+- The remote can't use the dialogs of the 3DS because the game and remote input are paused while they are open. It connects again afterwards.
 
 ### Turning it on and off for DS games
 
@@ -50,7 +55,7 @@ nds-bootstrap can't see this setting. If it's off, Luma3DS creates the file `DSR
 
 Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested with a few Pokémon cartridges: Diamond, HeartGold and the ones with DSi features below. Buttons, touch, saving, HOME and the game's own reset work in Diamond. After closing and opening the console it connects again by itself, with a short glitch in the picture. Longer sessions have not been tested. The limits above apply here too, with these differences:
 - There is no in-game menu, so HOME must be pressed twice on the remote.
-- Games with extra DSi features run in DSi mode there. This works with the cartridges of Pokémon White and its successors (Black 2/White 2), also with the C-Gear turned on and after a reset. Pokémon Black uses the same code. Other games of this kind have not been tested and may start without remote input.
+- Games with extra DSi features run in DSi mode there. This works with the cartridges of Pokémon White and White 2, also with the C-Gear turned on and after a reset. Pokémon Black and Black 2 use the same code but their cartridges have not been tested. Other games of this kind have not been tested and may start without remote input.
 - Remote input continues after a reset that is built into the game, except in the first second after the start.
 - If no network is saved on the console, or if the program doesn't recognize the game, the game starts normally. There is no message.
 - It only works with the version of Nintendo's DS launcher that we know. With another one all games start normally.
@@ -76,7 +81,7 @@ For the game this looks like nobody else is nearby. It should continue normally 
 Good to know:
 - This starts about 5 seconds after the game, when remote input is loaded. It stays this way until you close the game, **even if remote input can't connect or loses the connection**.
 - It only works if we recognize the wireless library of the game. If not, the game may show a communication error or disturb remote input.
-- A game that waits for other players gets the same reports as from a real radio that announces it. GoldenEye 007 needs them to stop hosting; without them, it hung with black screens. Nobody can see or join the game.
+- Hosting a game and cancelling it has been tested with GoldenEye 007 and Mario Kart DS.
 - Nintendo Wi-Fi Connection shows an error and returns to the game. Games with extra DSi features in DSi mode use their own driver for it, which would conflict with remote input and force a reset. So we make them believe that the user agreement hasn't been accepted, and they refuse earlier. The settings of the console don't change. This has been tested with Mario Kart DS (DS mode) and Pokémon White 2 (DSi mode).
 - To use the wireless features, close the game, stop InputRedirection in Rosalina and start the game again. Without the Luma3DS fork, remove or rename `DSREMOTE.BIN` on the SD card instead.
 
@@ -121,13 +126,13 @@ python3 tools/make_dsremote.py build/bin/core_3ds.bin wifi_fw.bin .
 
 Then copy these to the root of the SD card:
 - `DSREMOTE.BIN`: the program and the Wi-Fi firmware
-- `DSREMOTE.LOG`: an empty file for the status log. It contains no network names or keys.
+- `DSREMOTE.LOG`: an empty file for the status log. It contains no network names or keys. Only used by nds-bootstrap in DS mode.
 
 For games on the SD card, build nds-bootstrap from the branch [above](#ds-remote-input) and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. With the Luma3DS fork you also have to [start InputRedirection](#turning-it-on-and-off-for-ds-games) before the game.
 
-For cartridges, build the Luma3DS fork and replace `boot.firm` in the root of the SD card. **Keep a copy of the original**, the console can't start from the SD card without a working one. `DSREMOTE.LOG` is not used there.
+For cartridges, build the Luma3DS fork and replace `boot.firm` in the root of the SD card. **Keep a copy of the original**, the console can't start from the SD card without a working one.
 
-If you update one of them, build the other one again too. In DSi mode nds-bootstrap ignores a `DSREMOTE.BIN` that doesn't match, and the in-game menu shows no status for remote input then.
+Always update `DSREMOTE.BIN` together with nds-bootstrap and Luma3DS, so that they match. In DSi mode nds-bootstrap ignores a `DSREMOTE.BIN` that doesn't match, and the in-game menu shows no status for remote input then.
 
 ### For GBA games
 
@@ -154,7 +159,7 @@ Do this again each time you make the files. The router may still decide differen
 | Folder | Contents |
 |---|---|
 | `core` | The Wi-Fi program. Runs in short slices and doesn't use interrupts, timers or DMA, because those belong to the game. `source/wifi` is shared, `source/arm7` is for DS games and `source/arm11` for GBA games. |
-| `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (the nds-bootstrap fork has a copy), `remote_input_twl.h` for starting them without nds-bootstrap (the Luma3DS fork has a copy) and `remote_input_arm11.h` for GBA games (the forks of Luma3DS and open_agb_firm have copies of both). |
+| `include` | Interface between the program and what loads it: `ds_remote.h` for DS games (all three forks have a copy), `remote_input_twl.h` for starting them without nds-bootstrap (the Luma3DS fork has a copy) and `remote_input_arm11.h` for GBA games (the forks of Luma3DS and open_agb_firm have a copy). The nds-bootstrap fork also has copies of `ds_remote_wl.h`, `ds_remote_keys.h` and `ds_remote_touch.h` from `core/source/arm7`. |
 | `test` | Test program for the console without a game. Needs libnds and libfat. Run `cmake -B build -DWIFI_FW=wifi_fw.bin` and then `cmake --build build --target test_program`. For a `.cia` add `-DCIA_TEMPLATE=<another homebrew .cia>` to the first command, see `tools/make_cia.py`. |
 | `tests` | Tests for the PC. Build as described [above](#building) and then run `ctest --test-dir build --output-on-failure`. They test the Wi-Fi code against a simulated chip and router, connecting again, the buttons and menus, how games are changed, and the scripts. Some need the nds-bootstrap fork next to this folder or in `-DNDS_BOOTSTRAP_DIR=<folder>`, without it they are listed as skipped. `tests/touch_test.py` needs code from a game, which isn't included. |
 | `tools` | Scripts that create the files for the SD card. |
