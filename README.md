@@ -50,7 +50,7 @@ nds-bootstrap can't see this setting. If it's off, Luma3DS creates the file `DSR
 
 Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested with a Pokémon Diamond cartridge. Buttons, touch, saving, HOME and the game's own reset work there. After closing and opening the console it connects again by itself, with a short glitch in the picture. Longer sessions have not been tested. The limits above apply here too, with these differences:
 - There is no in-game menu, so HOME must be pressed twice on the remote.
-- Games with extra DSi features, for example Pokémon Black, start without remote input.
+- Games with extra DSi features run in DSi mode there. This is made for Pokémon Black, White, Black 2 and White 2 and has not been tested on a console yet. Other games of this kind may start without remote input.
 - Remote input continues after a reset that is built into the game, except in the first second after the start.
 - If no network is saved on the console, or if the program doesn't recognize the game, the game starts normally. There is no message.
 - It only works with the version of Nintendo's DS launcher that we know. With another one all games start normally.

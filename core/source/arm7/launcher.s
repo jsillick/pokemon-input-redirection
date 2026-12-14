@@ -46,13 +46,29 @@ launcherBoot:
     .pool
 
     .text
-@ Both are called instead of the game. The stack belongs to Nintendo's program. It also sets:
-@ r6:  Value for SCFG_EXT with bit 15 cleared and bit 14 not yet.
+@ Functions of Nintendo's program, relative to the address in lr. They are in memory that only one processor uses.
+#define SEND_ARM7   0xE0
+#define WAIT_ARM7   0xF4
+#define SEND_ARM9   0xC8
+#define WAIT_ARM9   0xDC
+#define CONTINUE    8          @ The original end.
+
+@ r8: lr from above. Changes r0-r3.
+.macro callLauncher offset, value
+    mov r0, #\value
+    mov lr, pc
+    add pc, r8, #\offset
+.endm
+
+@ Both are called before the game starts. The stack belongs to Nintendo's program. It also sets:
+@ r6:  Value for SCFG_EXT. DS games: with bit 15 cleared and bit 14 not yet. Others: both set.
 @ r10: Bit 31: Don't write SCFG_EXT.
 @ r11: Address of the game.
     .global launcherArm7
     .align 2
 launcherArm7:
+    tst r6, #0x8000
+    bne titleArm7
     mov r9, sp
     ldr sp, =ARM7_STACK
     sub sp, sp, #8
@@ -67,6 +83,24 @@ launcherArm7:
     adr r2, arm7CodeEnd
     ldr r12, =ARM7_MEM
     b startGame
+
+@ DSi titles keep all of their memory. So nothing needs to be turned off and Nintendo's program can start them.
+titleArm7:
+    mov r8, lr
+    mov r9, sp
+    ldr sp, =ARM7_STACK
+    mov r0, r6
+    mov r1, r10
+    ldr r3, =launcherTitle
+    mov lr, pc
+    bx r3
+    mov r6, r0
+    mov sp, r9
+    callLauncher SEND_ARM7, LAUNCHER_OK
+    callLauncher WAIT_ARM7, LAUNCHER_OK
+    callLauncher SEND_ARM7, 0
+    callLauncher WAIT_ARM7, 0
+    add pc, r8, #CONTINUE
 
 @ The game jumps here after it has loaded itself again.
     .global launcherReset
@@ -88,10 +122,21 @@ launcherReset:
 
     .global launcherArm9
 launcherArm9:
+    tst r6, #0x8000
+    bne titleArm9
     mov r9, sp
     adr r1, arm9Code
     adr r2, arm9CodeEnd
     ldr r12, =ARM9_MEM
+    b startGame
+
+titleArm9:                      @ Only waits until the game's ARM7 code is ready.
+    mov r8, lr
+    callLauncher WAIT_ARM9, LAUNCHER_OK
+    callLauncher SEND_ARM9, LAUNCHER_OK
+    callLauncher WAIT_ARM9, 0
+    callLauncher SEND_ARM9, 0
+    add pc, r8, #CONTINUE
 
 startGame:                      @ r1-r2: Code, r12: Memory for it that always stays accessible
     mov r5, r12
@@ -166,6 +211,18 @@ arm9Code:
     send 0
     jumpToGame
 arm9CodeEnd:
+
+@ Called by DSi games instead of writing X and Y (r1) for the ARM9. Returns behind that.
+    .global launcherKeysTitle
+    .align 2
+launcherKeysTitle:
+    ldr r3, =launcherNewKeys
+    ldr r3, [r3]
+    ldr r0, =0x02FFFFA8
+    ldr lr, =launcherKeysReturn
+    ldr lr, [lr]
+    bx r3
+    .pool
 
 @ Replaces the end of the game's function for X and Y if it is Thumb code.
     .thumb

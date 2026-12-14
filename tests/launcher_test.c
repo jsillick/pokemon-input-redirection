@@ -9,6 +9,8 @@
 #include "types.h"
 typedef void (*KeysFunc)(u16 *extKeys, u16 value);
 static void launcherKeysThumb(void) {}
+static void launcherKeysTitle(void) {}
+static u32 launcherKeysReturn;
 static vu16 launcherKeysThumbPop[1];
 static KeysFunc launcherNewKeys = (KeysFunc)0x0DFCC123;
 #include "launcher.inc"
@@ -81,6 +83,26 @@ int main(void)
 	makeGame(0x027FFFA8); memcpy(&code[KEYS - 3], end, sizeof(end)); ((u16*)&code[KEYS - 3])[3] = 0x4770;
 	static u32 before[WORDS]; memcpy(before, code, sizeof(before));
 	assert(!patchKeys(code, WORDS, offset) && memcmp(before, code, sizeof(before)) == 0);
+
+	// DSi mode: The table is somewhere else, the start code contains the address of the interrupt handler.
+	makeGame(0x02FFFFA8);
+	code[10] = 0x0380FFFC; code[11] = runtime(IRQ); code[IRQ + 22] = runtime(TABLE) - 0x3C;
+	assert(findVblankTitle(code, WORDS, &toRuntime) == &code[TABLE] && toRuntime == offset);
+	code[TABLE] = 0;             assert(findVblankTitle(code, WORDS, &toRuntime) == NULL); code[TABLE] = 0x037F9000;
+	code[IRQ + 21] = 0x02000000; assert(findVblankTitle(code, WORDS, &toRuntime) == NULL); code[IRQ + 21] = runtime(TABLE);
+	code[IRQ + 21] = 0x037F0000; assert(findVblankTitle(code, WORDS, &toRuntime) == NULL); code[IRQ + 21] = runtime(TABLE);
+	code[11] = 0;                assert(findVblankTitle(code, WORDS, &toRuntime) == NULL);
+
+	// The address for X and Y becomes our function and the write a jump to it. Nothing else may change.
+	code[KEYS - 8] = 0xE59F001C; // ldr r0, [pc, #28]
+	code[KEYS - 3] = 0xE1C010B0; // strh r1, [r0]
+	memcpy(before, code, sizeof(before));
+	assert(patchKeysTitle(code, WORDS, offset) == KEYS && launcherKeysReturn == runtime(KEYS - 2));
+	assert(code[KEYS - 3] == 0xE12FFF10 && code[KEYS + 1] == (u32)launcherKeysTitle);
+	before[KEYS - 3] = code[KEYS - 3]; before[KEYS + 1] = code[KEYS + 1];
+	assert(memcmp(before, code, sizeof(before)) == 0);
+	code[KEYS + 1] = 0x02FFFFA8; code[KEYS - 3] = 0xE1C010B0; code[KEYS - 8] = 0xE59F0018; // Loads the other address.
+	assert(!patchKeysTitle(code, WORDS, offset) && code[KEYS - 3] == 0xE1C010B0 && code[KEYS + 1] == 0x02FFFFA8);
 
 	puts("Launcher OK");
 	return 0;

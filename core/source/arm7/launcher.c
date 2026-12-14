@@ -25,6 +25,9 @@
 #define EXT_OPEN        BIT(31)
 
 #define HEADER          ((const u32*)0x027FFE00)
+#define HEADER_TITLE    ((const u32*)0x02FFE000) // Only for DSi titles.
+#define HEADER_TITLE_HI (0x234u / 4)
+#define TITLE_CARTRIDGE (0x00030000u)            // Others are on the SD card, for example nds-bootstrap.
 #define HEADER_ARM9     (0x28u / 4)
 #define HEADER_ENTRY7   (0x34u / 4)
 #define HEADER_ARM7     (0x38u / 4)
@@ -47,14 +50,17 @@ void launcherArm7(void);
 void launcherArm9(void);
 void launcherReset(void);
 void launcherKeysThumb(void);
+void launcherKeysTitle(void);
 extern vu16 launcherKeysThumbPop[];
 extern u32 __run_start__[], __data_end__[], __run_end__[]; // See linker_arm7.ld.
 
 KeysFunc launcherNewKeys;
+u32 launcherKeysReturn;
 
 static u32 g_firmwareSize;
 static u32 g_sum;                        // Of the program and the firmware.
 static bool g_sdk5;
+static bool g_title = false;             // A game in DSi mode.
 static u32 *g_code;                      // Where the game's ARM7 code gets loaded. It runs at + g_toRuntime.
 static s32 g_toRuntime;
 static u32 *g_vblankHook;                // The replaced pointer in it.
@@ -139,7 +145,7 @@ static void hookReset(void)
 static void vblank(void)
 {
 	g_vblank();
-	hookReset();
+	if(!g_title) hookReset(); // The console starts the whole game again in DSi mode.
 
 	if((REG_CARDCNT & CARD_SPI) == CARD_SPI)
 		g_saveTimer = 1;
@@ -168,6 +174,37 @@ static u32* findVblank(u32 *const code, const u32 words, s32 *const toRuntime)
 			const u32 func = code[pos];
 			if(func < 0x037F0000 || func >= 0x03810000) return NULL;
 			*toRuntime = next - (u32)&code[j + 3];
+			return &code[pos];
+		}
+	}
+	return NULL;
+}
+
+static bool isWram(const u32 addr)
+{
+	return addr >= 0x037F0000 && addr < 0x03810000;
+}
+
+// The same for games in DSi mode. The table is not behind the function there. But the start code of the game contains the
+// runtime address of OS_IrqHandler(), behind the address where it has to be written.
+static u32* findVblankTitle(u32 *const code, const u32 words, s32 *const toRuntime)
+{
+	u32 handler = 0;
+	for(u32 i = 0; i < 0x100 && i + 1 < words && handler == 0; i++)
+		if(code[i] == 0x0380FFFC && isWram(code[i + 1])) handler = code[i + 1];
+	if(handler == 0) return NULL;
+
+	for(u32 i = 0; i + 64 < words; i++)
+	{
+		if(code[i] != 0xE92D4000 || code[i + 1] != 0xE3A0C301 || code[i + 2] != 0xE28CCE21) continue;
+		for(u32 j = i + 3; j < i + 50; j++)
+		{
+			if(code[j] != 0xE12FFF10) continue; // bx r0
+
+			const u32 table = code[j + 1];
+			const u32 pos = i + (s32)(table - handler) / 4;
+			if(!isWram(table) || (table & 3) != 0 || pos >= words || !isWram(code[pos])) return NULL;
+			*toRuntime = handler - (u32)&code[i];
 			return &code[pos];
 		}
 	}
@@ -216,6 +253,32 @@ static u32 patchKeys(u32 *const code, const u32 words, const s32 toRuntime)
 	return 0;
 }
 
+// All memory belongs to the game in DSi mode so there is no place for a jump. But after loading the address for writing X
+// and Y the game doesn't need it for anything else. So replace the address by our function and the write by a jump to it.
+static u32 patchKeysTitle(u32 *const code, const u32 words, const s32 toRuntime)
+{
+	for(u32 i = 16; i + 1 < words; i++)
+	{
+		if(code[i] != 0x04000136 || code[i + 1] != 0x02FFFFA8) continue;
+
+		for(u32 write = i - 1; write > i - 10; write--)
+		{
+			if(code[write] != 0xE1C010B0) continue; // strh r1, [r0]
+
+			for(u32 load = write - 1; load > write - 8; load--)
+			{
+				if(code[load] != (0xE59F0000 | (i + 1 - load - 2) * 4)) continue; // ldr r0, [pc, #x]
+
+				code[i + 1] = (u32)launcherKeysTitle;
+				code[write] = 0xE12FFF10; // bx r0
+				launcherKeysReturn = (u32)&code[write + 1] + toRuntime;
+				return i;
+			}
+		}
+	}
+	return 0;
+}
+
 static bool usesSdk5(const u32 *const code, const u32 words)
 {
 	for(u32 i = 0; i + 1 < words; i++)
@@ -223,24 +286,24 @@ static bool usesSdk5(const u32 *const code, const u32 words)
 	return false;
 }
 
-static bool prepare(void)
+static bool prepare(const u32 *const header)
 {
 	if(calcSum() != g_sum) return false; // Something has overwritten us.
 
-	u32 *const code = (u32*)HEADER[HEADER_ARM7];
-	const u32 size  = HEADER[HEADER_ARM7SIZE];
+	u32 *const code = (u32*)header[HEADER_ARM7];
+	const u32 size  = header[HEADER_ARM7SIZE];
 	if(((u32)code & 3) != 0 || (u32)code < 0x02000000 || (u32)code >= 0x03810000 || size < 0x1000 || size > 0x50000) return false;
 
 	const u32 words = size / 4;
 	g_code       = code;
-	g_vblankHook = findVblank(code, words, &g_toRuntime);
+	g_vblankHook = g_title ? findVblankTitle(code, words, &g_toRuntime) : findVblank(code, words, &g_toRuntime);
 	if(g_vblankHook == NULL) return false;
-	g_sdk5 = usesSdk5(code, words);
+	g_sdk5 = g_title || usesSdk5(code, words);
 
 	DsrHostConfig config =
 	{
 		.sdk5      = g_sdk5,
-		.arm9      = (const void*)HEADER[HEADER_ARM9],
+		.arm9      = (const void*)header[HEADER_ARM9],
 		.vblank    = vblank,
 		.keys      = writeKeys,
 		.valueBits = &g_valueBits,
@@ -249,7 +312,7 @@ static bool prepare(void)
 	};
 	g_shared.firmware     = (const u8*)__run_end__;
 	g_shared.firmwareSize = g_firmwareSize;
-	hostUseLauncher();
+	if(!g_title) hostUseLauncher();
 	hostInit(&config);
 	if(!hostHasNetworks()) return false;
 
@@ -257,7 +320,8 @@ static bool prepare(void)
 	g_newVblank     = config.newVblank;
 	g_vblank        = (void (*)(void))*g_vblankHook;
 	*g_vblankHook   = (u32)g_newVblank;
-	g_keysHook      = patchKeys(code, words, g_toRuntime); // Not needed for most buttons, see vblank().
+	// Not needed for most buttons, see vblank().
+	g_keysHook      = g_title ? patchKeysTitle(code, words, g_toRuntime) : patchKeys(code, words, g_toRuntime);
 	return true;
 }
 
@@ -280,6 +344,33 @@ u32 launcherRestart(void)
 	return g_entry;
 }
 
+static void enableWifi(void)
+{
+	REG_SCFG_WL   = 1;
+	REG_SCFG_CLK |= CLK_SDIO;
+	waitLines(160);
+}
+
+// Called by launcher.s before Nintendo's program starts anything that isn't a DS game. Returns the new value for ext, see
+// launcherMain(). The game only turns off the access to SCFG_EXT and keeps the rest.
+u32 launcherTitle(const u32 ext, const u32 flags)
+{
+	const u32 oldExt = REG_SCFG_EXT;
+	if(HEADER_TITLE[HEADER_TITLE_HI] != TITLE_CARTRIDGE || (oldExt & EXT_OPEN) == 0) return ext;
+
+	const u32 bits = EXT_SDIO | EXT_I2C | EXT_GPIO;
+	REG_SCFG_EXT = oldExt | bits;
+	g_title = true;
+	if(!prepare(HEADER_TITLE))
+	{
+		REG_SCFG_EXT = oldExt;
+		return ext;
+	}
+
+	enableWifi();
+	return (flags & BIT(31)) != 0 ? ext : ext | bits;
+}
+
 // Called by launcher.s instead of the game. ext and flags come from Nintendo's program, see there. newExt is set by the
 // caller when nobody needs our memory anymore. Returns LAUNCHER_OK or LAUNCHER_FAILED.
 u32 launcherMain(u32 *const newExt, const u32 ext, const u32 flags)
@@ -287,16 +378,14 @@ u32 launcherMain(u32 *const newExt, const u32 ext, const u32 flags)
 	const u32 oldExt = REG_SCFG_EXT;
 	const u32 ourExt = ext | EXT_RAM | EXT_OPEN | EXT_SDIO | EXT_I2C | EXT_GPIO;
 	REG_SCFG_EXT = ourExt;
-	if(!prepare())
+	if(!prepare(HEADER))
 	{
 		REG_SCFG_EXT = oldExt;
 		*newExt = (flags & BIT(31)) != 0 ? oldExt : ext & ~EXT_RAM; // Like without us.
 		return LAUNCHER_FAILED;
 	}
 
-	REG_SCFG_WL   = 1;
-	REG_SCFG_CLK |= CLK_SDIO;
-	waitLines(160);
+	enableWifi();
 	*newExt = ourExt;
 	return LAUNCHER_OK;
 }
