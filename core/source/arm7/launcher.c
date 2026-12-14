@@ -280,20 +280,23 @@ u32 launcherRestart(void)
 	return g_entry;
 }
 
-// Called by launcher.s instead of the game. Returns LAUNCHER_OK or LAUNCHER_FAILED.
-u32 launcherMain(u32 *const newExt)
+// Called by launcher.s instead of the game. ext and flags come from Nintendo's program, see there. newExt is set by the
+// caller when nobody needs our memory anymore. Returns LAUNCHER_OK or LAUNCHER_FAILED.
+u32 launcherMain(u32 *const newExt, const u32 ext, const u32 flags)
 {
-	const u32 ext = REG_SCFG_EXT;
-	REG_SCFG_EXT = ext | EXT_SDIO | EXT_I2C | EXT_GPIO;
+	const u32 oldExt = REG_SCFG_EXT;
+	const u32 ourExt = ext | EXT_RAM | EXT_OPEN | EXT_SDIO | EXT_I2C | EXT_GPIO;
+	REG_SCFG_EXT = ourExt;
 	if(!prepare())
 	{
-		*newExt = ext & ~(EXT_RAM | EXT_OPEN); // Like without us.
+		REG_SCFG_EXT = oldExt;
+		*newExt = (flags & BIT(31)) != 0 ? oldExt : ext & ~EXT_RAM; // Like without us.
 		return LAUNCHER_FAILED;
 	}
 
 	REG_SCFG_WL   = 1;
 	REG_SCFG_CLK |= CLK_SDIO;
 	waitLines(160);
-	*newExt = ext | EXT_SDIO | EXT_I2C | EXT_GPIO;
+	*newExt = ourExt;
 	return LAUNCHER_OK;
 }

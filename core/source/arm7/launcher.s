@@ -46,17 +46,22 @@ launcherBoot:
     .pool
 
     .text
-@ Both are called instead of the game with its address in r11. The stack belongs to Nintendo's program.
+@ Both are called instead of the game. The stack belongs to Nintendo's program. It also sets:
+@ r6:  Value for SCFG_EXT with bit 15 cleared and bit 14 not yet.
+@ r10: Bit 31: Don't write SCFG_EXT.
+@ r11: Address of the game.
     .global launcherArm7
     .align 2
 launcherArm7:
-    mov r10, sp
+    mov r9, sp
     ldr sp, =ARM7_STACK
     sub sp, sp, #8
     mov r0, sp
-    ldr r2, =launcherMain
+    mov r1, r6
+    mov r2, r10
+    ldr r3, =launcherMain
     mov lr, pc
-    bx r2
+    bx r3
     ldr r4, [sp]                @ New value of SCFG_EXT. r0: LAUNCHER_OK or LAUNCHER_FAILED
     adr r1, arm7Code
     adr r2, arm7CodeEnd
@@ -83,7 +88,7 @@ launcherReset:
 
     .global launcherArm9
 launcherArm9:
-    mov r10, sp
+    mov r9, sp
     adr r1, arm9Code
     adr r2, arm9CodeEnd
     ldr r12, =ARM9_MEM
@@ -94,7 +99,7 @@ startGame:                      @ r1-r2: Code, r12: Memory for it that always st
     str r3, [r5], #4
     cmp r1, r2
     blo 1b
-    mov sp, r10
+    mov sp, r9
     mov lr, r11
     ldr r1, =0x04004008         @ SCFG_EXT
     ldr r2, =IPCSYNC            @ 0 on both sides
@@ -147,11 +152,15 @@ arm9Code:
     ands r0, r0, #15
     beq 1b
 
-    ldr r3, [r1]
-    bic r3, r3, #0x80000000
     cmp r0, #LAUNCHER_OK
-    bicne r3, r3, #0xC000
-    str r3, [r1]
+    orreq r3, r6, #0xC000
+    biceq r3, r3, #0x80000000
+    beq 2f
+    bic r3, r6, #0xC000         @ Like without us.
+    tst r10, #0x80000000
+    bne 3f
+2:  str r3, [r1]
+3:
     send LAUNCHER_ARM9_DONE
     waitForOther 0
     send 0

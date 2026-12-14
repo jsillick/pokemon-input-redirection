@@ -6,8 +6,10 @@
     game on both processors. The loader (Luma3DS) has to
     - put the file into this program so that its first byte gets loaded to DSL_FILE_ADDR,
     - replace its first ARM7 instruction (DSL_ARM7_START) by a jump to boot,
-    - change the end of it: Both processors must keep access to SCFG_EXT and to all of the memory (bits 31 and 14-15) and
-      jump to DSL_ARM7_ENTRY or DSL_ARM9_ENTRY with the address of the game in r11. Only for DS games.
+    - change the end of it, only for DS games: Both processors must not write SCFG_EXT but jump to DSL_ARM7_ENTRY or
+      DSL_ARM9_ENTRY. r6: The value they would have written (bits 14-15 don't matter), r10: Bit 31 is set if they would not
+      have written it, r11: address of the game. DSi titles also have bits 14-15 set, so these can't be used to
+      recognize DS games.
 
     Everything else is done by the program in the file. If it can't work with a game, the game starts normally.
 */
@@ -16,7 +18,7 @@
 #include <stdint.h>
 
 #define DSL_FILE_MAGIC  (0x46525344u) // "DSRF"
-#define DSL_MAGIC       (0x314C5344u) // "DSL1"
+#define DSL_MAGIC       (0x324C5344u) // "DSL2"
 
 #define DSL_FILE_ADDR   (0x02700004u)
 #define DSL_ARM7_START  (0x02280200u)
