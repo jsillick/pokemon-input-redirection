@@ -236,6 +236,39 @@ static void patchWireless(void)
 	}
 }
 
+// In DSi mode the game connects the antenna to the radio of the DS while its wireless communication is on, for example
+// the C-Gear of Pokemon Black/White. That takes the Wi-Fi chip away from us. Nothing uses the radio of the DS anymore, so
+// make the function for this do nothing.
+static bool patchRadioSwitchIn(const u32 start, const u32 end)
+{
+	static const u32 code[10] =
+	{
+		0xE3500000, // cmp r0, #0             Behind ldr r1, =REG_GPIO_WIFI.
+		0x11D100B0, // ldrneh r0, [r1]
+		0x12000001, // andne r0, r0, #1
+		0x13800C01, // orrne r0, r0, #0x100
+		0x11C100B0, // strneh r0, [r1]
+		0x01D100B0, // ldreqh r0, [r1]
+		0x02000001, // andeq r0, r0, #1
+		0x01C100B0, // streqh r0, [r1]
+		0xE12FFF1E, // bx lr
+		0x04004C04
+	};
+	for(u32 *func = (u32*)start; func < (u32*)end - 11; func++)
+	{
+		if(func[0] != 0xE59F1020 || memcmp(&func[1], code, sizeof(code)) != 0) continue;
+		func[0] = 0xE12FFF1E; // bx lr
+		return true;
+	}
+	return false;
+}
+
+static void patchRadioSwitch(void)
+{
+	if(g_dsMemory || patchRadioSwitchIn(0x037F8000, 0x0380F000)) return;
+	patchRadioSwitchIn(0x02FE0000, 0x02FFB000);
+}
+
 static bool spiBusy(void)
 {
 	return (REG_SPICNT & (SPI_BUSY | BIT(11))) != 0;
@@ -449,6 +482,7 @@ static void newVblank(void)
 			addRandom();
 			// Before the core switches off the radio of the DS.
 			patchWireless();
+			patchRadioSwitch();
 			patchTouch();
 			g_hostStatus.state = CONNECTING;
 			break;
