@@ -26,6 +26,7 @@
 
 #define HEADER          ((const u32*)0x027FFE00)
 #define HEADER_ARM9     (0x28u / 4)
+#define HEADER_ENTRY7   (0x34u / 4)
 #define HEADER_ARM7     (0x38u / 4)
 #define HEADER_ARM7SIZE (0x3Cu / 4)
 
@@ -37,12 +38,14 @@
 #define BX_R12          (0xE12FFF1Cu)
 
 #define SAVE_FRAMES     (60u)
+#define RESET_FRAMES    (60u) // The game has copied the header by then.
 
 typedef void (*KeysFunc)(u16 *extKeys, u16 value);
 
 void launcherBoot(void);
 void launcherArm7(void);
 void launcherArm9(void);
+void launcherReset(void);
 void launcherKeysThumb(void);
 extern vu16 launcherKeysThumbPop[];
 extern u32 __run_start__[], __data_end__[], __run_end__[]; // See linker_arm7.ld.
@@ -51,8 +54,14 @@ KeysFunc launcherNewKeys;
 
 static u32 g_firmwareSize;
 static u32 g_sum;                        // Of the program and the firmware.
-static bool g_sdk5, g_keysHook;
-static void (*g_vblank)(void);
+static bool g_sdk5;
+static u32 *g_code;                      // Where the game's ARM7 code gets loaded. It runs at + g_toRuntime.
+static s32 g_toRuntime;
+static u32 *g_vblankHook;                // The replaced pointer in it.
+static u32 g_keysHook;                   // See patchKeys().
+static void (*g_vblank)(void), (*g_newVblank)(void);
+static u32 g_entry;                      // Where the game starts.
+static u32 g_frames = 0;
 static u32 g_valueBits;
 static u32 g_saveTimer;
 static bool g_keysWritten = false;
@@ -106,16 +115,38 @@ static void writeKeys(u16 *const extKeys, const u16 value)
 	g_keysWritten = true;
 }
 
+static vu32* entryInHeader(void)
+{
+	return (vu32*)(g_sdk5 ? 0x02FFFE00 : 0x027FFE00) + HEADER_ENTRY7;
+}
+
+// For a soft reset the game loads its code again and then jumps to the address in the header. So make that our own.
+static void hookReset(void)
+{
+	if(g_frames < RESET_FRAMES)
+	{
+		g_frames++;
+		return;
+	}
+
+	vu32 *const entry = entryInHeader();
+	const u32 addr = *entry;
+	if(addr == (u32)launcherReset || addr < 0x02000000 || addr >= 0x03810000) return;
+	g_entry = addr;
+	*entry  = (u32)launcherReset;
+}
+
 static void vblank(void)
 {
 	g_vblank();
+	hookReset();
 
 	if((REG_CARDCNT & CARD_SPI) == CARD_SPI)
 		g_saveTimer = 1;
 	else if(g_saveTimer > 0 && ++g_saveTimer >= SAVE_FRAMES) g_saveTimer = 0;
 
 	vu16 *const extKeys = (vu16*)(g_sdk5 ? 0x02FFFFA8 : 0x027FFFA8);
-	if(!g_keysHook)         launcherNewKeys((u16*)extKeys, (*extKeys & ~0xC00) | (REG_EXTKEYIN & 3)<<10);
+	if(g_keysHook == 0)     launcherNewKeys((u16*)extKeys, (*extKeys & ~0xC00) | (REG_EXTKEYIN & 3)<<10);
 	else if(!g_keysWritten) *(vu16*)((u32)extKeys - 0x30) = REG_KEYINPUT; // The ARM9 may already read this.
 }
 
@@ -169,19 +200,20 @@ static bool patchKeysThumb(u16 *const instr)
 	return true;
 }
 
-// The game's function that reads X, Y and the pen on the ARM7 and writes them for the ARM9.
-static bool patchKeys(u32 *const code, const u32 words, const s32 toRuntime)
+// The game's function that reads X, Y and the pen on the ARM7 and writes them for the ARM9. Returns the position of the
+// addresses behind it or 0.
+static u32 patchKeys(u32 *const code, const u32 words, const s32 toRuntime)
 {
 	for(u32 i = 16; i + 1 < words; i++)
 	{
 		if(code[i] != 0x04000136 || (code[i + 1] != 0x027FFFA8 && code[i + 1] != 0x02FFFFA8)) continue;
 
 		for(u32 *instr = &code[i - 1]; instr > &code[i - 10]; instr--)
-			if(*instr == 0xE1C010B0 && patchKeysArm(instr, toRuntime)) return true; // strh r1, [r0]
+			if(*instr == 0xE1C010B0 && patchKeysArm(instr, toRuntime)) return i; // strh r1, [r0]
 		for(u16 *instr = (u16*)&code[i] - 4; instr > (u16*)&code[i] - 14; instr--)
-			if(*instr == 0x8001 && patchKeysThumb(instr)) return true;              // The same in Thumb
+			if(*instr == 0x8001 && patchKeysThumb(instr)) return i;              // The same in Thumb
 	}
-	return false;
+	return 0;
 }
 
 static bool usesSdk5(const u32 *const code, const u32 words)
@@ -200,9 +232,9 @@ static bool prepare(void)
 	if(((u32)code & 3) != 0 || (u32)code < 0x02000000 || (u32)code >= 0x03810000 || size < 0x1000 || size > 0x50000) return false;
 
 	const u32 words = size / 4;
-	s32 toRuntime;
-	u32 *const hook = findVblank(code, words, &toRuntime);
-	if(hook == NULL) return false;
+	g_code       = code;
+	g_vblankHook = findVblank(code, words, &g_toRuntime);
+	if(g_vblankHook == NULL) return false;
 	g_sdk5 = usesSdk5(code, words);
 
 	DsrHostConfig config =
@@ -222,10 +254,30 @@ static bool prepare(void)
 	if(!hostHasNetworks()) return false;
 
 	launcherNewKeys = config.newKeys;
-	g_vblank   = (void (*)(void))*hook;
-	*hook      = (u32)config.newVblank;
-	g_keysHook = patchKeys(code, words, toRuntime); // Not needed for most buttons, see vblank().
+	g_newVblank     = config.newVblank;
+	g_vblank        = (void (*)(void))*g_vblankHook;
+	*g_vblankHook   = (u32)g_newVblank;
+	g_keysHook      = patchKeys(code, words, g_toRuntime); // Not needed for most buttons, see vblank().
 	return true;
+}
+
+// Called by launcher.s after a soft reset, when the original code was loaded again and before it starts. Returns its
+// address. The memory and the connection are still there.
+u32 launcherRestart(void)
+{
+	*entryInHeader() = g_entry;
+	g_frames      = 0;
+	g_keysWritten = false;
+	g_saveTimer   = 0;
+	hostReset();
+
+	if(*g_vblankHook == (u32)g_vblank) // Not another game.
+	{
+		*g_vblankHook = (u32)g_newVblank;
+		// Only look at the known position: patchKeys() starts at word 16.
+		if(g_keysHook != 0) patchKeys(g_code + g_keysHook - 16, 18, g_toRuntime);
+	}
+	return g_entry;
 }
 
 // Called by launcher.s instead of the game. Returns LAUNCHER_OK or LAUNCHER_FAILED.

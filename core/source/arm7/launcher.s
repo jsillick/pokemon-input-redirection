@@ -63,6 +63,24 @@ launcherArm7:
     ldr r12, =ARM7_MEM
     b startGame
 
+@ The game jumps here after it has loaded itself again.
+    .global launcherReset
+launcherReset:
+    mov r10, sp
+    ldr sp, =ARM7_STACK
+    ldr r2, =launcherRestart
+    mov lr, pc
+    bx r2
+    mov sp, r10
+    mov r12, r0
+    mov lr, r0
+    mov r0, #0
+    mov r1, #0
+    mov r2, #0
+    mov r3, #0
+    bx r12
+    .pool
+
     .global launcherArm9
 launcherArm9:
     mov r10, sp

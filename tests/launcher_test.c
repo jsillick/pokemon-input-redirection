@@ -61,6 +61,10 @@ int main(void)
 	makeGame(0x02FFFFA8); code[KEYS - 3] = 0xE1C010B0;
 	assert(usesSdk5(code, WORDS) && patchKeys(code, WORDS, offset));
 	const u32 bl = code[KEYS - 3];
+	// After a soft reset only the known position is searched.
+	code[KEYS - 3] = 0xE1C010B0;
+	assert(patchKeys(code, WORDS, offset) == KEYS); code[KEYS - 3] = 0xE1C010B0;
+	assert(patchKeys(code + KEYS - 16, 18, offset) == 16 && code[KEYS - 3] == bl);
 	assert(bl>>24 == 0xEB && runtime(KEYS - 3) + 8 + ((s32)(bl<<8)>>6) == (u32)VENEER);
 	assert(VENEER[0] == 0xE59FC000 && VENEER[1] == 0xE12FFF1C && VENEER[2] == (u32)launcherNewKeys);
 

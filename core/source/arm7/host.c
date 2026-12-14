@@ -99,6 +99,7 @@ const u32 g_hostStatusSize = sizeof(g_hostStatus);
 static DsrHostConfig g_config;
 static bool g_worked = false;
 static bool g_dsMemory = false; // Started by launcher.c.
+static volatile bool g_coreRuns = false;
 static u32 g_lostFailures; // Value of g_shared.failures when the connection was lost.
 
 static u32 g_homeCount, g_homeFrame, g_powerCount;
@@ -191,11 +192,18 @@ static void addRandom(void)
 	}
 }
 
+static void callCore(const u32 lines)
+{
+	g_coreRuns = true;
+	run(lines);
+	g_coreRuns = false;
+}
+
 static void runCore(const u32 lines)
 {
 	const u32 frames = dsrFrame - g_hostStatus.lastRun;
 	g_hostStatus.lastRun = dsrFrame;
-	run(DSR_RUN(frames, lines));
+	callCore(DSR_RUN(frames, lines));
 }
 
 // The game has a second function for the touch screen hardware of the DSi. It is in the part of its code that only
@@ -412,7 +420,7 @@ static void updateStatus(void)
 // waiting for the next try. The core returns immediately then.
 static void connect(void)
 {
-	run(CONNECT_LINES);
+	callCore(CONNECT_LINES);
 	if(g_shared.connected)
 	{
 		g_worked = true;
@@ -488,6 +496,24 @@ static void newKeys(u16 *const extKeys, const u16 value)
 void hostUseLauncher(void)
 {
 	g_dsMemory = true;
+}
+
+// The patches in the game are repeated once per frame if necessary. The core doesn't notice anything.
+void hostReset(void)
+{
+	if(g_coreRuns) // Interrupted, it can't continue.
+	{
+		g_coreRuns = false;
+		g_hostStatus.state = OFF;
+	}
+	if(g_hostStatus.state == WAITING) dsrFrame = 0;
+
+	dsrWlPending = NULL; // Nobody waits for it anymore.
+	dsrWl.state  = 0;
+	dsrWl.mode   = 0;
+	g_homeFrame  = 0;
+	g_wantHome   = false;
+	g_wantPower  = false;
 }
 
 bool hostHasNetworks(void)

@@ -55,7 +55,7 @@ add_test(NAME reconnect_arm11_no_firmware COMMAND arm11_test fw)
 # HOME, POWER and the in-game menu in DSi mode.
 set(HOST_C "${ROOT}/core/source/arm7/host.c")
 extract(host.inc "${HOST_C}" --defines "(?!REG_)[A-Z_]+ *(\\(|BIT\\()")
-extract(host2.inc "${HOST_C}" "static void checkHomePower" "static void openMenu" "static void lostConnection"
+extract(host2.inc "${HOST_C}" "static void callCore" "static void checkHomePower" "static void openMenu" "static void lostConnection"
 	"static void updateMenuStatus" "static void connect" "static uint32_t menuFrame")
 add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 sanitize(host_test -fsanitize=address,undefined)
@@ -63,7 +63,7 @@ add_test(NAME menu_dsi_mode COMMAND host_test)
 
 # How games are changed when they are started without nds-bootstrap.
 extract(launcher.inc "${ROOT}/core/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" "static u32* findVblank"
-	"static bool patchKeysArm" "static bool patchKeysThumb" "static bool patchKeys" "static bool usesSdk5")
+	"static bool patchKeysArm" "static bool patchKeysThumb" "static u32 patchKeys" "static bool usesSdk5")
 add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
 add_test(NAME launcher COMMAND launcher_test)
 

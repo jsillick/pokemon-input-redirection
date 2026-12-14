@@ -14,4 +14,5 @@
 void hostInit(DsrHostConfig *config);
 void hostUseLauncher(void);    // Before hostInit(): The memory is the one of a DS.
 bool hostHasNetworks(void);
+void hostReset(void);          // The game starts again without us being started again.
 #endif

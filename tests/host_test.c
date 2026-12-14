@@ -21,6 +21,7 @@ static void leaveToHome(void) { left++; g_wantHome = false; }
 static vu32* sharedAddr(void) { return shared; }
 static void run(u32 lines) { runs++; }
 static void runCore(u32 lines) { runs++; }
+static volatile bool g_coreRuns;
 #include "host.inc"
 #undef REG_WIFIIRQ
 #define REG_WIFIIRQ wifiIrq

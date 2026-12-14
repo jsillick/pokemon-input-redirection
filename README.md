@@ -45,7 +45,7 @@ Limits:
 Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested with a Pokémon Diamond cartridge. Buttons, touch, saving and HOME work there. After closing and opening the console it connects again by itself, with a short glitch in the picture. Longer sessions have not been tested. The limits above apply here too, with these differences:
 - There is no in-game menu, so HOME must be pressed twice on the remote.
 - Games with extra DSi features, for example Pokémon Black, start without remote input.
-- A reset that is built into the game probably turns remote input off until you start the game again.
+- After a reset that is built into the game, remote input should continue. This has only been simulated so far. If it doesn't work, start the game again.
 - If no network is saved on the console, or if the program doesn't recognize the game, the game starts normally. There is no message.
 - It only works with the version of Nintendo's DS launcher that we know. With another one all games start normally.
 
