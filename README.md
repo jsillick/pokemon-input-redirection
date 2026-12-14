@@ -76,6 +76,7 @@ For the game this looks like nobody else is nearby. It should continue normally 
 Good to know:
 - This starts about 5 seconds after the game, when remote input is loaded. It stays this way until you close the game, **even if remote input can't connect or loses the connection**.
 - It only works if we recognize the wireless library of the game. If not, the game may show a communication error or disturb remote input.
+- A game that waits for other players gets the same reports as from a real radio that announces it. GoldenEye 007 needs them to stop hosting; without them, it hung with black screens. Nobody can see or join the game.
 - Nintendo Wi-Fi Connection shows an error and returns to the game. Games with extra DSi features in DSi mode use their own driver for it, which would conflict with remote input and force a reset. So we make them believe that the user agreement hasn't been accepted, and they refuse earlier. The settings of the console don't change. This has been tested with Mario Kart DS (DS mode) and Pokémon White 2 (DSi mode).
 - To use the wireless features, close the game, stop InputRedirection in Rosalina and start the game again. Without the Luma3DS fork, remove or rename `DSREMOTE.BIN` on the SD card instead.
 
