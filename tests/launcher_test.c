@@ -104,6 +104,13 @@ int main(void)
 	code[KEYS + 1] = 0x02FFFFA8; code[KEYS - 3] = 0xE1C010B0; code[KEYS - 8] = 0xE59F0018; // Loads the other address.
 	assert(!patchKeysTitle(code, WORDS, offset) && code[KEYS - 3] == 0xE1C010B0 && code[KEYS + 1] == 0x02FFFFA8);
 
+	// The end of a soft reset in DSi mode.
+	static const u32 reset[4] = {0xE59F3020, 0xE593C034, 0xE1A0E00C, 0xE3A00000}; // ldr r3, [pc, #32]
+	memcpy(&code[2000], reset, sizeof(reset)); code[2010] = 0x02FFFE00;
+	assert(findResetTitle(code, WORDS) == &code[2010]);
+	code[2010] = 0x027FFE00; assert(findResetTitle(code, WORDS) == NULL);
+	code[2010] = 0x02FFFE00; assert(findResetTitle(code, 2010) == NULL);
+
 	puts("Launcher OK");
 	return 0;
 }

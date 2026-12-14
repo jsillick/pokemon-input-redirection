@@ -67,6 +67,8 @@ static u32 *g_vblankHook;                // The replaced pointer in it.
 static u32 g_keysHook;                   // See patchKeys().
 static void (*g_vblank)(void), (*g_newVblank)(void);
 static u32 g_entry;                      // Where the game starts.
+static u32 *g_resetHook;                 // See findResetTitle().
+static const u32 g_resetEntry = (u32)launcherReset;
 static u32 g_frames = 0;
 static u32 g_valueBits;
 static u32 g_saveTimer;
@@ -145,7 +147,7 @@ static void hookReset(void)
 static void vblank(void)
 {
 	g_vblank();
-	if(!g_title) hookReset(); // The console starts the whole game again in DSi mode.
+	if(!g_title) hookReset(); // See findResetTitle().
 
 	if((REG_CARDCNT & CARD_SPI) == CARD_SPI)
 		g_saveTimer = 1;
@@ -279,6 +281,25 @@ static u32 patchKeysTitle(u32 *const code, const u32 words, const s32 toRuntime)
 	return 0;
 }
 
+// The last step of a soft reset in DSi mode: ldr r3, =0x02FFFE00; ldr r12, [r3, #0x34]; mov lr, r12. Returns the position
+// of the address. The game may load its header again, so it's better to change this than the header.
+static u32* findResetTitle(u32 *const code, const u32 words)
+{
+	for(u32 i = 0; i + 2 < words; i++)
+	{
+		if((code[i] & 0xFFFFF003) != 0xE59F3000 || code[i + 1] != 0xE593C034 || code[i + 2] != 0xE1A0E00C) continue;
+
+		const u32 pos = i + 2 + (code[i] & 0xFFF) / 4;
+		if(pos < words && code[pos] == 0x02FFFE00) return &code[pos];
+	}
+	return NULL;
+}
+
+static void hookResetTitle(void)
+{
+	if(g_resetHook != NULL) *g_resetHook = (u32)&g_resetEntry - HEADER_ENTRY7 * 4;
+}
+
 static bool usesSdk5(const u32 *const code, const u32 words)
 {
 	for(u32 i = 0; i + 1 < words; i++)
@@ -322,6 +343,11 @@ static bool prepare(const u32 *const header)
 	*g_vblankHook   = (u32)g_newVblank;
 	// Not needed for most buttons, see vblank().
 	g_keysHook      = g_title ? patchKeysTitle(code, words, g_toRuntime) : patchKeys(code, words, g_toRuntime);
+	if(g_title)
+	{
+		g_resetHook = findResetTitle(code, words);
+		hookResetTitle();
+	}
 	return true;
 }
 
@@ -329,7 +355,8 @@ static bool prepare(const u32 *const header)
 // address. The memory and the connection are still there.
 u32 launcherRestart(void)
 {
-	*entryInHeader() = g_entry;
+	if(g_title) g_entry = *entryInHeader();
+	else        *entryInHeader() = g_entry;
 	g_frames      = 0;
 	g_keysWritten = false;
 	g_saveTimer   = 0;
@@ -338,8 +365,11 @@ u32 launcherRestart(void)
 	if(*g_vblankHook == (u32)g_vblank) // Not another game.
 	{
 		*g_vblankHook = (u32)g_newVblank;
-		// Only look at the known position: patchKeys() starts at word 16.
-		if(g_keysHook != 0) patchKeys(g_code + g_keysHook - 16, 18, g_toRuntime);
+		// Only look at the known position: These start at word 16.
+		u32 *const keys = g_code + g_keysHook - 16;
+		if(g_keysHook != 0 && g_title) patchKeysTitle(keys, 18, g_toRuntime);
+		else if(g_keysHook != 0)       patchKeys(keys, 18, g_toRuntime);
+		if(g_title) hookResetTitle();
 	}
 	return g_entry;
 }
