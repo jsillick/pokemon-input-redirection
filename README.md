@@ -40,6 +40,12 @@ Limits:
 - It uses the networks saved on the console. Only 2.4 GHz networks with WPA2 (AES) and a password work.
 - HOME on the remote opens nds-bootstrap's in-game menu, which can be used with the remote. HOME again goes to the HOME Menu of the 3DS. The menu also shows the address for your app. Some games don't allow the in-game menu, there HOME must be pressed twice. POWER does the same as the button of the console: The 3DS closes the game and offers to turn off or go to the HOME Menu. **Progress that isn't saved is lost.** The remote can't use the dialogs of the 3DS because the game and remote input are paused while they are open. It connects again afterwards.
 
+### Turning it on and off for DS games
+
+With the Luma3DS fork, remote input in DS games follows the InputRedirection setting in Rosalina's miscellaneous options. Start InputRedirection before you start the game, or stop it to play without remote input. What counts is the setting at the moment the console switches to DS mode, so a change needs a return to the HOME Menu. The setting is kept when you come back from a game, but not when you restart the console.
+
+nds-bootstrap can't see this setting. If it's off, Luma3DS creates the file `DSREMOTE.OFF` in the root of the SD card and nds-bootstrap then doesn't load `DSREMOTE.BIN`. Luma3DS deletes the file again at the next start with the setting on. With another version of Luma3DS, remote input is always on in nds-bootstrap if `DSREMOTE.BIN` is there. If you go back to such a version, delete `DSREMOTE.OFF` yourself.
+
 ### DS cartridges
 
 Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested with a Pokémon Diamond cartridge. Buttons, touch, saving, HOME and the game's own reset work there. After closing and opening the console it connects again by itself, with a short glitch in the picture. Longer sessions have not been tested. The limits above apply here too, with these differences:
@@ -48,8 +54,6 @@ Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the 
 - Remote input continues after a reset that is built into the game, except in the first second after the start.
 - If no network is saved on the console, or if the program doesn't recognize the game, the game starts normally. There is no message.
 - It only works with the version of Nintendo's DS launcher that we know. With another one all games start normally.
-
-To turn it off, remove or rename `DSREMOTE.BIN` on the SD card and restart the console.
 
 ### Wireless features of DS games
 
@@ -72,7 +76,7 @@ For the game this looks like nobody else is nearby. It should continue normally 
 Good to know:
 - This starts about 5 seconds after the game, when remote input is loaded. It stays this way until you close the game, **even if remote input can't connect or loses the connection**.
 - It only works if we recognize the wireless library of the game. If not, the game may show a communication error or disturb remote input.
-- To use the wireless features, remove or rename `DSREMOTE.BIN` on the SD card and start the game again.
+- To use the wireless features, close the game, stop InputRedirection in Rosalina and start the game again. Without the Luma3DS fork, remove or rename `DSREMOTE.BIN` on the SD card instead.
 
 ### GBA games
 
@@ -117,7 +121,7 @@ Then copy these to the root of the SD card:
 - `DSREMOTE.BIN`: the program and the Wi-Fi firmware
 - `DSREMOTE.LOG`: an empty file for the status log. It contains no network names or keys.
 
-For games on the SD card, build nds-bootstrap from the branch [above](#ds-remote-input) and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. Turn InputRedirection off in Rosalina before you start a DS game.
+For games on the SD card, build nds-bootstrap from the branch [above](#ds-remote-input) and use it in place of `/_nds/nds-bootstrap-release.nds`. Keep a copy of the original. With the Luma3DS fork you also have to [start InputRedirection](#turning-it-on-and-off-for-ds-games) before the game.
 
 For cartridges, build the Luma3DS fork and replace `boot.firm` in the root of the SD card. **Keep a copy of the original**, the console can't start from the SD card without a working one. `DSREMOTE.LOG` is not used there.
 
