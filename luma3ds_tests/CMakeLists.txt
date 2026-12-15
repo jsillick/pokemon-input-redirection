@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Tests for the PC of the remote input in the Luma3DS fork. It must be next to this repository or in -DLUMA3DS_DIR=<folder>.
-# Build Luma3DS first, otherwise the header test is skipped.
+# Build Luma3DS first, otherwise the header test is skipped. The copies test needs the nds-bootstrap fork next to them or in
+# -DNDS_BOOTSTRAP_DIR=<folder>.
 #   cmake -S luma3ds_tests -B /tmp/tests && cmake --build /tmp/tests && ctest --test-dir /tmp/tests --output-on-failure
 cmake_minimum_required(VERSION 3.20)
 project(remote_input_tests LANGUAGES C CXX)
@@ -8,6 +9,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_testing()
 
 set(LUMA3DS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Luma3DS" CACHE PATH "The Luma3DS fork")
+set(NDS_BOOTSTRAP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../nds-bootstrap" CACHE PATH "The nds-bootstrap fork. Only needed for the copies test")
 get_filename_component(ROOT "${LUMA3DS_DIR}/remote_input" ABSOLUTE)
 if(NOT EXISTS "${ROOT}/source/arm7/launcher.c")
 	message(FATAL_ERROR "No Luma3DS with remote input in ${LUMA3DS_DIR}. Set LUMA3DS_DIR.")
@@ -114,6 +116,9 @@ add_test(NAME settings COMMAND settings_test)
 add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/header_test.py"
 	"${ROOT}/bin/twl_remote_input.bin" "${ROOT}/include")
 set_property(TEST header PROPERTY SKIP_RETURN_CODE 77)
+# The files that nds-bootstrap has copies of.
+add_test(NAME copies COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/copies_test.py" "${ROOT}" "${NDS_BOOTSTRAP_DIR}")
+set_property(TEST copies PROPERTY SKIP_RETURN_CODE 77)
 
 get_property(names DIRECTORY PROPERTY TESTS)
 set_property(TEST ${names} PROPERTY TIMEOUT 60)

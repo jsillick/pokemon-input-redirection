@@ -88,7 +88,7 @@ add_python_test(gbaremote_file gbaremote_test.py "${BIN_DIR}")
 # These need the fork of nds-bootstrap.
 set(RETAIL "${NDS_BOOTSTRAP_DIR}/retail")
 set(HOST_H "${RETAIL}/cardenginei/arm7/include/ds_remote_host.h")
-set(BOOTSTRAP_TESTS menu_ds_mode rom_map copies hooks_twlsdk hooks_twlsdk3)
+set(BOOTSTRAP_TESTS menu_ds_mode rom_map hooks_twlsdk hooks_twlsdk3)
 if(NOT EXISTS "${HOST_H}")
 	message(STATUS "The nds-bootstrap fork was not found in ${NDS_BOOTSTRAP_DIR}. Its tests are skipped.")
 	foreach(name ${BOOTSTRAP_TESTS})
@@ -105,7 +105,6 @@ else()
 	add_test(NAME menu_ds_mode COMMAND exit_test)
 	add_python_test(rom_map rom_map_test.py "${RETAIL}/bootloaderi/source/arm7/main.arm7.c"
 		"${RETAIL}/common/include/locations.h" "${CMAKE_CURRENT_BINARY_DIR}")
-	add_python_test(copies copies_test.py "${ROOT}" "${NDS_BOOTSTRAP_DIR}")
 	foreach(sdk twlsdk twlsdk3)
 		set(dir "${CMAKE_CURRENT_BINARY_DIR}/${sdk}") # They run at the same time with ctest -j.
 		file(MAKE_DIRECTORY "${dir}")
