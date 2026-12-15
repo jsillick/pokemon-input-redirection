@@ -63,7 +63,7 @@ static bool writeLog(const u32 frame, const u32 allPressed)
 	if(file == NULL) return false;
 
 	const DsrShared *const s = &s_block.status.shared;
-	fprintf(file, "\nTest 17, %lu seconds\n", frame / 60);
+	fprintf(file, "\nTest 20, %lu seconds\n", frame / 60);
 	fprintf(file, "host %lu, connected %lu, stopped %lu, IP %u.%u.%u.%u\n", s_block.status.host, s->connected, s->stopped,
 	        s->ip[0], s->ip[1], s->ip[2], s->ip[3]);
 	fprintf(file, "packets %lu, all buttons so far %03lX, now %03lX, touch %08lX\n", s->packets, allPressed, s->pressed, s->touch);
@@ -195,7 +195,7 @@ int main(void)
 
 		consoleSelect(&top);
 		iprintf("\x1b[19;1H%s\x1b[K", logText);
-		iprintf("\x1b[1;1HDS remote input test 17\x1b[K");
+		iprintf("\x1b[1;1HDS remote input test 20\x1b[K");
 		iprintf("\x1b[4;1H");
 		if(host == HOST_NO_DSI)        iprintf("Not started in DSi mode\x1b[K");
 		else if(host == HOST_BAD_CORE) iprintf("Can't load the Wi-Fi code\x1b[K");
@@ -208,6 +208,10 @@ int main(void)
 		iprintf("\x1b[K\x1b[8;1H");
 		if(s->error != 0 && !s->connected) iprintf("Last try: %s", errorText(s->error));
 		iprintf("\x1b[K");
+
+		// What was in the RAM of the chip at first. See dumpRam() in ar6k_boot.c.
+		iprintf("\x1b[10;1H%08lX %08lX %08lX", s->ram[1], s->ram[2], s->ram[3]);
+		if(s->connected) iprintf("\x1b[9;1HFirmware: %s\x1b[K", s->ram[5] != 0 ? "UPLOADED" : "From the 3DS");
 
 		static const char *const names[12] = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y"};
 		iprintf("\x1b[12;1HRemote buttons:\x1b[K\x1b[14;1H");

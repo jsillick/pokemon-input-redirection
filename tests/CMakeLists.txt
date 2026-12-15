@@ -53,6 +53,16 @@ foreach(name sim sim_arm11)
 	add_test(NAME ${name} COMMAND ${name})
 endforeach()
 
+add_test(NAME sim_leftover_firmware COMMAND sim leftover)
+add_test(NAME sim_damaged_firmware COMMAND sim damaged)
+
+# Test 18, see test/ram/core.c.
+add_test_program(ramtest_test ramtest_test.c)
+target_compile_definitions(ramtest_test PRIVATE "SDIO_C=\"${INC}/ar6k_sdio.c\"")
+sanitize(ramtest_test -fsanitize=address,undefined)
+add_dependencies(ramtest_test sim)
+add_test(NAME ramtest COMMAND ramtest_test)
+
 # When it connects again and what it does without settings.
 extract(arm7_main.inc "${ROOT}/core/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)")
 add_test_program(arm7_test arm7_test.c "${INC}/arm7_main.inc")

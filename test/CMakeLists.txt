@@ -44,8 +44,9 @@ else()
 	file(REMOVE "${GENERATED}/wifi_fw_bin.h" "${GENERATED}/wifi_fw_bin.s" "${CMAKE_CURRENT_BINARY_DIR}/wifi_fw.bin")
 endif()
 
-function(add_part cpu)
-	set(target test_arm${cpu})
+function(add_part name)
+	set(target test_arm${name})
+	string(SUBSTRING "${name}" 0 1 cpu)
 	add_executable(${target} EXCLUDE_FROM_ALL ${ARGN})
 	target_include_directories(${target} PRIVATE . ../include "${GENERATED}")
 	target_include_directories(${target} SYSTEM PRIVATE "${CALICO}/include" "${LIBNDS}/include")
@@ -84,3 +85,28 @@ if(CIA_TEMPLATE)
 	list(APPEND RESULT "${BIN_DIR}/${NAME}.cia")
 endif()
 add_custom_target(test_program DEPENDS ${RESULT})
+
+# Test 18: What damages the firmware in the RAM of the chip? Needs WIFI_FW and CIA_TEMPLATE.
+#  cmake --build build/programs --target ram_test_program
+if(WIFI_FW AND CIA_TEMPLATE)
+	set(DATA "${GENERATED}/wifi_fw_bin.s" "${GENERATED}/wifi_fw_bin.h")
+	add_data("${BIN_DIR}/core_ramtest.bin" core_ramtest)
+	set(ARCH -march=armv4t -mtune=arm7tdmi -mthumb)
+	add_part(7_ram arm7/source/main.c)
+	target_compile_definitions(test_arm7_ram PRIVATE RAM_TEST)
+	target_compile_options(test_arm7_ram PRIVATE "$<$<AND:$<COMPILE_LANGUAGE:C>,$<NOT:$<CONFIG:Debug>>>:-Os>")
+	target_link_libraries(test_arm7_ram PRIVATE nds7 calico_ds7)
+	set(ARCH -march=armv5te -mtune=arm946e-s)
+	add_part(9_ram ${DATA} ram/arm9.c)
+	target_link_libraries(test_arm9_ram PRIVATE nds9 calico_ds9)
+	add_custom_command(OUTPUT "${BIN_DIR}/ds_remote_test_18.cia"
+		COMMAND "${NDSTOOL}" -c "${BIN_DIR}/ds_remote_test_18.nds" -7 $<TARGET_FILE:test_arm7_ram> -9 $<TARGET_FILE:test_arm9_ram>
+			-b "${CALICO}/share/nds-icon.bmp" "DS remote input test 18;Wi-Fi chip memory;Homebrew"
+			-g KRMA 00 DSREMOTETEST -z 80040000 -u 00030004
+		COMMAND "${CMAKE_COMMAND}" -E env "CIA_TEMPLATE=${CIA_TEMPLATE}"
+			"${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/make_cia.py" "${BIN_DIR}/ds_remote_test_18.nds" "${BIN_DIR}/ds_remote_test_18.cia"
+		DEPENDS test_arm7_ram test_arm9_ram "${CIA_TEMPLATE}" "${CMAKE_SOURCE_DIR}/tools/make_cia.py"
+		VERBATIM
+	)
+	add_custom_target(ram_test_program DEPENDS "${BIN_DIR}/ds_remote_test_18.cia")
+endif()

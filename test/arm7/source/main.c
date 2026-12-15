@@ -244,7 +244,14 @@ static u32 start(TestBlock *const block)
 	threadSleep(200000);
 	probeChip(PROBE_CORE_IDLE);
 
+#ifdef RAM_TEST
+	core->shared->random[0] = block->control.firstSwitch;
+	asm volatile("" ::: "memory"); // The interrupt handler must see the number first.
+	core->shared->networks[0].ssidSize = 1; // Not used, but the core waits for a network.
+	(void)loadNetworks;
+#else
 	block->status.networks = loadNetworks(core->shared);
+#endif
 	return HOST_RUNNING;
 }
 
@@ -305,6 +312,9 @@ int main(void)
 
 		const u32 offset = offsetof(DsrShared, stop);
 		memcpy((u8*)&block->status.shared + offset, (const u8*)shared + offset, sizeof(DsrShared) - offset);
+#ifdef RAM_TEST
+		if(shared->ram[6] == RAM_TEST_MAGIC) memcpy(&block->status.ram, (const void*)shared->ram[7], sizeof(RamTest));
+#endif
 	}
 
 	return 0;

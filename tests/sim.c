@@ -251,7 +251,7 @@ static void fromHost(const u8 *f)
 	}
 	else FAIL("type %X", type);
 }
-static bool stubRan, lzDone; static u32 lzPos, lzWant;
+static bool stubRan, lzDone; static u32 lzPos, lzWant, uploads; static enum { UNKNOWN, GOOD, DAMAGED } leftover; // Firmware of the 3DS side.
 static void bmi(void)
 {
 	u32 c[3]; memcpy(c, bmiIn, 12);
@@ -268,7 +268,9 @@ static void bmi(void)
 	else if(c[0] == 1)
 	{
 		if(hostInterest[0] != 2 || hostInterest[0x6C / 4] != 128) FAIL("host interest");
-		if(lzWant != 0 && (!lzDone || lzPos != lzWant || hostInterest[0x18 / 4] != 0x53FE18 || memcmp(&chipRam[0x1FE18], "DATA", 4) != 0)) FAIL("firmware incomplete");
+		if(lzDone) uploads++;
+		else if(leftover == DAMAGED) { bmiSize = 0; running = true; return; } // Never gets ready.
+		if(leftover != GOOD && lzWant != 0 && (!lzDone || lzPos != lzWant || hostInterest[0x18 / 4] != 0x53FE18 || memcmp(&chipRam[0x1FE18], "DATA", 4) != 0)) FAIL("firmware incomplete");
 		boots++; stubRan = lzDone = false; running = true; hostInterest[0] = appHost; hostInterest[0x58 / 4] = 1; hostInterest[0x54 / 4] = 0x52F000; appVersion = 0;
 		qHead = qTail = 0; keysSet = 0; const u16 r[3] = {1, 8, 2048}; credits = 0; frame(0, r, 6);
 	}
@@ -329,6 +331,14 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 	}
 	FAIL("cmd %d", cmd & 63);
 }
+
+#ifndef __ARM11__
+u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, const u32 arg2)
+{
+	const u32 err1 = TMIO_sendCommand(port, cmd, arg1), err2 = TMIO_sendCommand(port, cmd, arg2);
+	return err1 != 0 ? err1 : err2;
+}
+#endif
 // The router changes the group key. Group message 1.
 static void newGroupKey(u8 counter, u8 index, char fill)
 {
@@ -354,7 +364,7 @@ static void setFirmware(void)
 	u8 *const fd = (u8*)&fw[9]; for(u32 i = 0; i < 1203; i++) fd[i] = i * 7; memcpy(&fd[1203], "DATA0000STUB000000ARGS", 22);
 	g_shared.firmware = (const u8*)fw; g_shared.firmwareSize = 36 + 1203 + 22; lzWant = 1203;
 }
-int main(void)
+int main(int argc, char **argv)
 {
 	aesInit();
 #ifdef __ARM11__
@@ -370,6 +380,16 @@ int main(void)
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
 #ifdef __ARM11__
 	setFirmware();
+#endif
+#ifndef __ARM11__
+	if(argc > 1)
+	{
+		// There is a file but the first start should use what the 3DS side left, if it works.
+		leftover = (strcmp(argv[1], "damaged") == 0 ? DAMAGED : GOOD);
+		setFirmware(); connectOk(); CHECK(uploads == (leftover == DAMAGED)); CHECK((g_shared.ram[5] != 0) == (leftover == DAMAGED));
+		leftover = UNKNOWN; wifiStop(); uploads = 0; connectOk(); CHECK(uploads == 1);
+		printf("OK\n"); return 0;
+	}
 #endif
 	selected = false; connectOk();          // Chip not selected yet.
 	input(0xFFF & ~0x805u, 0x2000000, 0x800800, false); step(1);

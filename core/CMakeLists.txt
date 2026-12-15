@@ -51,6 +51,22 @@ foreach(variant "3ds 0x0DFCC000" "dsi 0x02D00000")
 	add_binary(core_${name} linker_arm7.ld)
 endforeach()
 
+# Test 18, see test/ram/core.c. It contains wifi.c, ar6k_sdio.c and ar6k_boot.c or replaces them.
+set(RAM_TEST_WIFI ${WIFI})
+list(REMOVE_ITEM RAM_TEST_WIFI source/wifi/wifi.c source/wifi/ar6k_sdio.c source/wifi/ar6k_boot.c)
+add_executable(core_ramtest EXCLUDE_FROM_ALL ../test/ram/core.c source/arm7/host.c source/arm7/launcher.c
+	source/arm7/launcher.s source/arm7/main.c source/arm7/tmio.c source/arm7/start.s ${RAM_TEST_WIFI})
+target_include_directories(core_ramtest PRIVATE include ../include)
+target_compile_options(core_ramtest PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM7})
+target_link_options(core_ramtest PRIVATE ${ARM7} -nostdlib "SHELL:-T \"${CMAKE_CURRENT_SOURCE_DIR}/linker_arm7.ld\""
+	-Wl,--gc-sections -Wl,--defsym=__run_start__=0x0DFCC000)
+target_link_libraries(core_ramtest PRIVATE c gcc)
+add_custom_command(TARGET core_ramtest POST_BUILD
+	COMMAND "${CMAKE_OBJCOPY}" -O binary $<TARGET_FILE:core_ramtest> "${BIN_DIR}/core_ramtest.bin"
+	BYPRODUCTS "${BIN_DIR}/core_ramtest.bin"
+	VERBATIM
+)
+
 add_executable(remote_arm11 source/arm11/main.c source/arm11/tmio.c source/arm11/start.s ${WIFI})
 target_include_directories(remote_arm11 PRIVATE include ../include)
 target_compile_options(remote_arm11 PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM11})
