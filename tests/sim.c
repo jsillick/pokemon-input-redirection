@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
+#include "pc.h"
 #include "types.h"
 #include "platform.h"
 #include "drivers/tmio.h"
@@ -298,7 +298,7 @@ bool TMIO_present(void) { return true; }
 // The chip was reset before this.
 void TMIO_init(void)
 {
-	if(*(vu8*)(g_ioBase + 0x40180) != 1 || *(vu16*)(g_ioBase + 0x47014) != 0 || *(vu16*)(g_ioBase + 0x47028) != 1) FAIL("power");
+	if(*(vu8*)(IO_MAP + g_ioBase + 0x40180) != 1 || *(vu16*)(IO_MAP + g_ioBase + 0x47014) != 0 || *(vu16*)(IO_MAP + g_ioBase + 0x47028) != 1) FAIL("power");
 	selected = running = stubRan = lzDone = false; bmiSize = bmiOutPos = bmiOutSize = 0; memset(hostInterest, 0, sizeof(hostInterest)); memset(func0, 0, sizeof(func0));
 }
 #else
@@ -359,13 +359,13 @@ int main(void)
 	aesInit();
 #ifdef __ARM11__
 	g_ioBase = 0x10100000;
-	if(mmap((void*)(uintptr_t)g_ioBase, 0x50000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
-	*(vu16*)(g_ioBase + 0x47014) = 1;
+	mapIo(g_ioBase, 0x50000);
+	*(vu16*)(IO_MAP + g_ioBase + 0x47014) = 1;
 	CHECK(wifiStart() == AR6K_ERR_FW_FILE);
 #else
 	// The register that selects the chip.
-	if(mmap((void*)0x4004000, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) FAIL("mmap");
-	*(vu16*)0x4004C04 = 0x101;
+	mapIo(0x4004000, 0x1000);
+	*(vu16*)(IO_MAP + 0x4004C04) = 0x101;
 #endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
 #ifdef __ARM11__
@@ -424,9 +424,9 @@ int main(void)
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
 #ifdef __ARM11__
-	CHECK(*(vu16*)(g_ioBase + 0x47014) == 1 && *(vu8*)(g_ioBase + 0x40180) == 0 && *(vu16*)(g_ioBase + 0x47028) == 0); // Like before.
+	CHECK(*(vu16*)(IO_MAP + g_ioBase + 0x47014) == 1 && *(vu8*)(IO_MAP + g_ioBase + 0x40180) == 0 && *(vu16*)(IO_MAP + g_ioBase + 0x47028) == 0); // Like before.
 #else
-	CHECK(*(vu16*)0x4004C04 == 1);
+	CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
 #endif
 	printf("OK\n"); return 0;
 }

@@ -2,7 +2,7 @@
 # Tests for the PC: ctest --test-dir build --output-on-failure
 set(ROOT "${PROJECT_SOURCE_DIR}")
 set(INC "${CMAKE_CURRENT_BINARY_DIR}")
-set(WIFI ar6k_boot ar6k_htc ar6k_sdio ar6k_wmi input_redirection net wifi wpa wpa_crypto)
+set(WIFI ar6k_boot ar6k_htc ar6k_wmi input_redirection net wifi wpa wpa_crypto)
 list(TRANSFORM WIFI PREPEND "${ROOT}/core/source/wifi/")
 list(TRANSFORM WIFI APPEND ".c")
 
@@ -12,6 +12,10 @@ function(add_test_program name)
 	target_include_directories(${name} PRIVATE "${ROOT}/core/include" "${ROOT}/include" "${INC}")
 	# The same for all build types: The checks use assert() and the sanitizers need symbols for line numbers.
 	target_compile_options(${name} PRIVATE -g -O1 -UNDEBUG -w)
+	target_compile_definitions(${name} PRIVATE IO_MAP=0x400000000000ull) # See pc.h
+	if(APPLE)
+		target_compile_definitions(${name} PRIVATE _XOPEN_SOURCE=700 _DARWIN_C_SOURCE) # For ucontext.h
+	endif()
 endfunction()
 
 function(sanitize name)
@@ -33,16 +37,25 @@ function(add_python_test name script)
 endfunction()
 
 # The WiFi code against a simulated chip and router.
+extract(ar6k_sdio.c "${ROOT}/core/source/wifi/ar6k_sdio.c" --all --replace 0x04004C04 "(IO_MAP + 0x04004C04)"
+	--replace "(g_ioBase + " "(IO_MAP + g_ioBase + ")
+list(APPEND WIFI "${INC}/ar6k_sdio.c")
+if(APPLE)
+	# net.c puts a variable into the section .data, which has another name there. It only matters for the console.
+	set_source_files_properties("${ROOT}/core/source/wifi/net.c" PROPERTIES COMPILE_OPTIONS "-Dsection(x)=unused")
+endif()
 add_test_program(sim sim.c ${WIFI})
 add_test_program(sim_arm11 sim.c ${WIFI})
 target_compile_definitions(sim_arm11 PRIVATE __ARM11__)
+add_dependencies(sim_arm11 sim) # Both use the same extracted file.
 foreach(name sim sim_arm11)
 	sanitize(${name} -fsanitize=address,undefined)
 	add_test(NAME ${name} COMMAND ${name})
 endforeach()
 
 # When it connects again and what it does without settings.
-add_test_program(arm7_test arm7_test.c)
+extract(arm7_main.inc "${ROOT}/core/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)")
+add_test_program(arm7_test arm7_test.c "${INC}/arm7_main.inc")
 sanitize(arm7_test -fsanitize=undefined)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
 add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
@@ -62,7 +75,8 @@ sanitize(host_test -fsanitize=address,undefined)
 add_test(NAME menu_dsi_mode COMMAND host_test)
 
 # How games are changed when they are started without nds-bootstrap.
-extract(launcher.inc "${ROOT}/core/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" "static u32* findVblank"
+extract(launcher.inc "${ROOT}/core/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" --replace 0x02E00000 "(IO_MAP + 0x02E00000)"
+	"static u32* findVblank"
 	"static bool isWram" "static u32* findVblankTitle" "static u32 patchKeysTitle" "static u32* findResetTitle" "static bool patchKeysArm" "static bool patchKeysThumb" "static u32 patchKeys" "static bool usesSdk5")
 add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
 add_test(NAME launcher COMMAND launcher_test)
