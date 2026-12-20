@@ -38,7 +38,7 @@ static void dsSlot(u32 i, const char *ssid, u8 wepMode, const char *uid)
 	if(wepMode) memset(p + AP_WEP_KEYS, 0x11, 16);
 	p[AP_WEP_MODE] = wepMode;
 	p[AP_CONFIGURED] = 1;
-	p[0xC0] = 192; // Static IP, kept.
+	p[0xC0] = 192; // Static IP, never shown: System Settings wins.
 	memcpy(p + AP_UID_START, uid, AP_UID_END - AP_UID_START);
 	setCrc(p);
 }
@@ -201,41 +201,37 @@ int main(int argc, char **argv)
 	CHECK(memcmp(flash + DS + 0x100, view + 0x100, 0x200) == 0);
 	hookRead(DS, 0x100, buf); CHECK(memcmp(buf, page, 0x100) == 0);
 
-	// The game sets DNS servers for connection 1 (Wiimmfi and the like): kept in the real slot, shown after a restart.
+	// The game sets DNS servers for connection 1 (Wiimmfi and the like): Only the view shows them, the flash keeps
+	// System Settings. After a restart System Settings' ones are back.
 	memcpy(page, buf, 0x100);
 	static const u8 dns[8] = {164, 132, 44, 106, 8, 8, 8, 8};
 	memcpy(page + 0xC8, dns, 8); setCrc(page);
 	hookWrite(DS, 0x100, page);
-	CHECK(flashWrites == 2 && memcmp(flash + DS + 0xC8, dns, 8) == 0 && crcOk(flash + DS));
-	CHECK(memcmp(flash + DS + 0x40, view + 0x40, 0x20) == 0); // Its real network stays.
-	hookWrite(DS, 0x100, page); CHECK(flashWrites == 2); // Unchanged: no write.
-	gameNvramLoad(flashRead);
-	hookRead(DS, 0x300, buf);
-	CHECK(memcmp(buf + 0xC8, dns, 8) == 0 && memcmp(buf + AP_SSID, "Home\0", 5) == 0 && crcOk(buf));
-	CHECK(memcmp(buf + AP_UID_START, "NEW-USER-ID-01", 14) == 0);
-	CHECK(allBytes(buf + 0x200 + 0xC8, 8, 0)); // Not for the others.
-	// A fixed IP address, gateway and subnet on connection 3, which the real slot didn't use: kept too.
-	memcpy(page, buf + 0x200, 0x100);
-	static const u8 ip[8] = {192, 168, 1, 50, 192, 168, 1, 1};
-	memcpy(page + 0xC0, ip, 8); page[0xD0] = 24; setCrc(page);
-	makeFlash(); twlSlot(0, "Home", 7); twlSlot(2, "Cafe", 0);
-	gameNvramLoad(flashRead);
-	flashWrites = 0;
-	hookWrite(DS + 0x200, 0x100, page);
-	CHECK(flashWrites == 1 && memcmp(flash + DS + 0x2C0, ip, 8) == 0 && flash[DS + 0x2D0] == 24 && crcOk(flash + DS + 0x200));
-	gameNvramLoad(flashRead);
-	hookRead(DS, 0x300, buf);
-	CHECK(memcmp(buf + 0x2C0, ip, 8) == 0 && buf[0x2D0] == 24 && memcmp(buf + 0x200 + AP_SSID, "Cafe", 5) == 0);
-	CHECK(crcOk(buf + 0x200) && allBytes(buf + 0xC0, 0x11, 0));
-	flashWrites = 2;
-
-	// Back to automatic: System Settings' DNS again.
-	makeFlash(); twlSlot(0, "Home", 7); memcpy(flash + DS + 0xC8, dns, 8); setCrc(flash + DS);
-	gameNvramLoad(flashRead);
+	CHECK(flashWrites == 1 && memcmp(flash + DS + 0xC8, dns, 8) != 0);
 	hookRead(DS, 0x100, buf); CHECK(memcmp(buf + 0xC8, dns, 8) == 0);
-	memcpy(page, buf, 0x100); memset(page + 0xC8, 0, 8); setCrc(page);
-	hookWrite(DS, 0x100, page);
-	CHECK(flashWrites == 3 && allBytes(flash + DS + 0xC8, 8, 0));
+	gameNvramLoad(flashRead);
+	hookRead(DS, 0x300, buf);
+	CHECK(allBytes(buf + 0xC8, 8, 0) && memcmp(buf + AP_UID_START, "NEW-USER-ID-01", 14) == 0 && crcOk(buf));
+
+	// IP address, gateway, subnet, DNS servers and MTU come from System Settings, also over the ones of the real DS slot.
+	// A WEP network of System Settings is open for the game too.
+	makeFlash(); flashWrites = 0;
+	dsSlot(0, "OldDS", 1, "UID-OF-SLOT-1!");
+	twlSlot(0, "Home", 7); twlSlot(1, "Wep", 0);
+	static const u8 ipSettings[0x11] = {192, 168, 1, 50, 192, 168, 1, 1, 1, 1, 1, 1, 9, 9, 9, 9, 24};
+	u8 *const tp = flash + TWL;
+	memcpy(tp + 0xC0, ipSettings, sizeof(ipSettings)); tp[AP_MTU] = 0xDC; tp[AP_MTU + 1] = 0x05; setCrc(tp);
+	u8 *const wp = flash + TWL + 0x200;
+	memset(wp + AP_WEP_KEYS, 0x33, 13); wp[AP_WEP_MODE] = 1; setCrc(wp);
+	gameNvramLoad(flashRead);
+	hookRead(DS, 0x300, buf);
+	CHECK(memcmp(buf + 0xC0, ipSettings, sizeof(ipSettings)) == 0 && buf[AP_MTU] == 0xDC && buf[AP_MTU + 1] == 0x05);
+	CHECK(crcOk(buf) && memcmp(buf + AP_UID_START, "UID-OF-SLOT-1!", 14) == 0);
+	CHECK(memcmp(buf + 0x100 + AP_SSID, "Wep", 4) == 0 && buf[0x100 + AP_WEP_MODE] == 0 && allBytes(buf + 0x100 + AP_WEP_KEYS, 0x40, 0));
+	// A game that writes other IP settings doesn't change the flash.
+	memcpy(page, buf, 0x100); memset(page + 0xC0, 0, 0x11); setCrc(page);
+	hookWrite(DS, 0x100, page); CHECK(flashWrites == 0 && memcmp(flash + DS + 0xC0, "\xC0", 1) == 0);
+	flashWrites = 3;
 
 	// Writes elsewhere go through.
 	static u8 other[0x10] = {1, 2, 3};
