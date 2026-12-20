@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Tests of the Wi-Fi core for DS games on the PC. Luma3DS itself doesn't need them.
-#   cmake -S ds_wifi_tests -DDS_WIFI_DIR=<Luma3DS>/ds_wifi -B /tmp/tests && cmake --build /tmp/tests && ctest --test-dir /tmp/tests --output-on-failure
+#   cmake -S ds_wifi_tests -DDS_WIFI_DIR=<Luma3DS>/twl_wifi -B /tmp/tests && cmake --build /tmp/tests && ctest --test-dir /tmp/tests --output-on-failure
 cmake_minimum_required(VERSION 3.20)
 project(ds_wifi_tests LANGUAGES C)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_testing()
 
-# The ds_wifi folder of the Luma3DS fork (branch ds-modern-wifi), for example -DDS_WIFI_DIR=~/Code/Luma3DS/ds_wifi
-set(DS_WIFI_DIR "" CACHE PATH "ds_wifi folder of Luma3DS")
+# The twl_wifi folder of the Luma3DS fork (branch ds-modern-wifi), for example -DDS_WIFI_DIR=~/Code/Luma3DS/twl_wifi
+set(DS_WIFI_DIR "" CACHE PATH "twl_wifi folder of Luma3DS")
 if(NOT DS_WIFI_DIR)
-	message(FATAL_ERROR "Set -DDS_WIFI_DIR to the ds_wifi folder of Luma3DS")
+	message(FATAL_ERROR "Set -DDS_WIFI_DIR to the twl_wifi folder of Luma3DS")
 endif()
 get_filename_component(ROOT "${DS_WIFI_DIR}" ABSOLUTE)
 set(INC "${CMAKE_CURRENT_BINARY_DIR}")
