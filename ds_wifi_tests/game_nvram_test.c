@@ -77,7 +77,6 @@ static void makeFlash(void)
 	for(u32 i = 0; i < 3; i++) emptyDsSlot(i, "ABCDEFGHIJKLMN");
 	memset(flash + TWL, 0xFF, 0x600);
 	g_view.loaded = false;
-	memset(&g_stats, 0, sizeof(g_stats));
 }
 
 static u8 view[0x300];
@@ -167,7 +166,7 @@ int main(int argc, char **argv)
 	gameNvramLoad(flashRead);
 	const u32 loadReads = flashReads;
 	hookRead(DS, 0x300, buf);
-	CHECK(g_view.virtualize && g_stats.networks == 2 && g_stats.reads == 1);
+	CHECK(g_view.virtualize);
 	CHECK(flashReads == loadReads + 1); // Only the game's own read.
 	const u8 *p = buf;
 	CHECK(crcOk(p) && memcmp(p + AP_SSID, "Home\0", 5) == 0 && p[AP_STATUS] == 0 && p[AP_WEP_MODE] == 0);
@@ -200,7 +199,7 @@ int main(int argc, char **argv)
 	CHECK(flashWrites == 1 && memcmp(flash + DS + AP_UID_START, "NEW-USER-ID-01", 14) == 0 && crcOk(flash + DS));
 	CHECK(memcmp(flash + DS, view, AP_UID_START) == 0); // The real settings stay.
 	CHECK(memcmp(flash + DS + 0x100, view + 0x100, 0x200) == 0);
-	hookRead(DS, 0x100, buf); CHECK(memcmp(buf, page, 0x100) == 0 && g_stats.userIdWrites == 1);
+	hookRead(DS, 0x100, buf); CHECK(memcmp(buf, page, 0x100) == 0);
 
 	// The game sets DNS servers for connection 1 (Wiimmfi and the like): kept in the real slot, shown after a restart.
 	memcpy(page, buf, 0x100);
@@ -249,7 +248,7 @@ int main(int argc, char **argv)
 	flash[TWL + 0x200 + 0x150] ^= 1; // Bad CRC of the second part.
 	gameNvramLoad(flashRead);
 	hookRead(DS, 0x300, buf);
-	CHECK(g_stats.networks == 2 && memcmp(buf + AP_SSID, "A", 2) == 0 && buf[0x100 + AP_STATUS] == 0xFF);
+	CHECK(memcmp(buf + AP_SSID, "A", 2) == 0 && buf[0x100 + AP_STATUS] == 0xFF);
 	CHECK(memcmp(buf + 0x200 + AP_SSID, "C", 2) == 0);
 
 	// Jake's case: the game's own slots 2 and 3 hold the same network as System Settings 2. Only System Settings shows.
@@ -259,7 +258,7 @@ int main(int argc, char **argv)
 	twlSlot(0, "Home", 7); twlSlot(1, "Cafe", 7);
 	gameNvramLoad(flashRead);
 	hookRead(DS, 0x300, buf);
-	CHECK(g_stats.networks == 2 && memcmp(buf + AP_SSID, "Home", 5) == 0 && memcmp(buf + 0x100 + AP_SSID, "Cafe", 5) == 0);
+	CHECK(memcmp(buf + AP_SSID, "Home", 5) == 0 && memcmp(buf + 0x100 + AP_SSID, "Cafe", 5) == 0);
 	CHECK(buf[0x200 + AP_STATUS] == 0xFF && memcmp(buf + 0x200 + AP_UID_START, "UID-OF-SLOT-3!", 14) == 0);
 
 	// A flash that doesn't look like the one of a DSi or 3DS.

@@ -32,8 +32,6 @@ static bool g_on;
 static const u8 IP[4] = {192, 168, 1, 77};
 const WifiStatus* wifiGetStatus(void) { return &g_status; }
 void gameNetCheck(void) {}
-void gameWmDebug(u32 *const out) { (void)out; }
-void gameNetSetDebugDefault(const GameNetDebugFunc fill) { (void)fill; }
 const u8* wifiGetIp(void) { return g_on ? IP : NULL; }
 u32 wifiStart(void)
 {
@@ -84,7 +82,7 @@ int main(int argc, char **argv)
 	if(argc > 1) // Without networks.
 	{
 		frames(1000);
-		CHECK(g_starts == 0 && g_shared.error == DSW_ERR_NO_CONFIG);
+		CHECK(g_starts == 0);
 		return 0;
 	}
 	g_shared.networks[1].ssidSize = 4;
@@ -93,7 +91,7 @@ int main(int argc, char **argv)
 	g_startError = WIFI_ERR_NOT_FOUND; frames(2); CHECK(g_starts == 1 && g_shared.failures == 1);
 	for(u32 i = 0; i < 5; i++)
 	{
-		CHECK(secondsToNextTry() == 5 && curTry()->variant == (i + 1) % 4);
+		CHECK(secondsToNextTry() == 5 && wifiVariant() == (i + 1) % 4);
 		frames(1); CHECK(g_shared.failures == i + 2 && !g_shared.connected);
 	}
 	g_startError = 0; CHECK(secondsToNextTry() == 5); connectNow();

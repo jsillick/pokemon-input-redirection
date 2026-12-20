@@ -46,7 +46,6 @@ endfunction()
 extract(ar6k_sdio.c "${ROOT}/source/wifi/ar6k_sdio.c" --all --replace 0x04004C04 "(IO_MAP + 0x04004C04)")
 list(APPEND WIFI "${INC}/ar6k_sdio.c")
 add_test_program(sim sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c")
-target_compile_definitions(sim PRIVATE GAME_NET_DEBUG_REPORTS=1)
 
 # When it connects again and what it does without settings.
 extract(arm7_main.inc "${ROOT}/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)")

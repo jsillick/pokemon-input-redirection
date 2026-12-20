@@ -30,7 +30,6 @@ static Ar6kAp g_ap = {{0xD8, 9, 8, 7, 6, 5}, 2437, 30, AR6K_SEC_WPA2, "Home", {0
 static const u8 MAC[6] = {0x34, 1, 2, 3, 4, 5};
 bool wifiGetAp(Ar6kAp *const out) { if(g_apValid) *out = g_ap; return g_apValid; }
 const u8* wifiGetMac(void) { return MAC; }
-void netBroadcastUdp(const u16 port, const void *const data, const u32 size) { (void)port; (void)data; (void)size; }
 static u8 sentDst[6], sentData[1600]; static u32 sentType, sentSize, sends;
 u32 AR6K_wmiSend(const u8 dst[6], const u16 type, const void *const data, const u32 size)
 {
@@ -167,7 +166,7 @@ int main(void)
 	CHECK(memcmp(RECV1 + DCF_srcAdrs, g_ap.bssid, 6) == 0 && memcmp(RECV1 + DCF_destAdrs, MAC, 6) == 0);
 	fifoSend = 0; gameNetCheck(); CHECK(fifoSend == 0); // The ARM9 hasn't taken it yet.
 	busy = 0; gameNetCheck(); CHECK(fifoSend != 0 && r32(CB + 8) == (u32)GN_ADDR(RECV0) && memcmp(RECV0 + DCF_data + 36, "again", 5) == 0);
-	busy = 0; fifoSend = 0; gameNetCheck(); CHECK(fifoSend == 0 && g_shared.net[GN_STAT_RECEIVED] == 2);
+	busy = 0; fifoSend = 0; gameNetCheck(); CHECK(fifoSend == 0 && gameNetPeek() == NULL);
 
 	// Disconnecting.
 	msgWords(WM_APIID_DISCONNECT, 1, 0, 0, 0); numResults = 0; hDisconnect(MSG);

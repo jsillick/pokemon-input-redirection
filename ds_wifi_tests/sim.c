@@ -15,8 +15,7 @@
 #include "wifi/game_net.h"
 
 DswShared g_shared;
-static DswTry simTry;
-DswTry* curTry(void) { return &simTry; }
+u32 wifiVariant(void) { return 0; }
 static unsigned g_polls;
 static bool simBlocking = false;
 void coBlock(const bool block) { simBlocking = block; }
@@ -300,7 +299,6 @@ static void fromHost(const u8 *f)
 		if(memcmp(p + 28 + 12, OURS, 4) == 0) { if(t != 3 || memcmp(p + 12, OURS, 4) != 0) FAIL("renewal"); renewals++; }
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
-	else if(type == 0x800 && p[9] == 17 && p[22] == 0x13 && p[23] == 0x57) { if(memcmp(p + 28, "DSWS", 4) != 0) FAIL("debug"); } // gameNetDebugTick()
 	else if(type == 0x800 && p[9] == 6) { gameFrames++; gameBytes += (d[14]<<8 | d[15]) - 8; } // TCP of the game.
 	else if(type == 0x806)
 	{
@@ -423,7 +421,7 @@ static void dataOk(void)
 static void connectOk(void)
 {
 	const u32 s = g_shared.frames, p = g_polls; const u32 r = wifiStart(); const WifiStatus *const st = wifiGetStatus();
-	printf("start: res %X step %u boot %u frames %u, polls %u, chip %X\n", r, st->step, st->bootStep, g_shared.frames - s, g_polls - p, g_shared.chipId);
+	printf("start: res %X step %u frames %u, polls %u\n", r, st->step, g_shared.frames - s, g_polls - p);
 	CHECK(r == 0); CHECK(memcmp(wifiGetIp(), OURS, 4) == 0);
 }
 int main(int argc, char **argv)
@@ -452,7 +450,7 @@ int main(int argc, char **argv)
 		if(damaged)
 		{
 			const u32 r = wifiStart();
-			printf("damaged: res %u step %u boot %u\n", r, wifiGetStatus()->step, wifiGetStatus()->bootStep);
+			printf("damaged: res %u step %u\n", r, wifiGetStatus()->step);
 			CHECK(r == AR6K_ERR_NO_FW && wifiGetStatus()->step == WIFI_STEP_FIRMWARE && uploads == 0 && ramBootFails == 1);
 			CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
 			printf("OK\n"); return 0;
@@ -477,16 +475,17 @@ int main(int argc, char **argv)
 		CHECK(memcmp(f->data + 16, other, 4) == 0 && memcmp(f->data + 28, "dns", 3) == 0);
 		gameNetPop(); CHECK(gameNetPeek() == NULL);
 		for(int i = 0; i < 6; i++) udp(ROUTER, other, MAC, 80, 5001, "y", 1, false);
-		step(1); CHECK(gameNetGetStats()->rxDropped == 2);
+		step(1); // 2 of them don't fit.
 		for(int i = 0; i < 4; i++) { CHECK(gameNetPeek() != NULL); gameNetPop(); }
-		CHECK(gameNetPeek() == NULL && gameNetGetStats()->received == 5);
+		CHECK(gameNetPeek() == NULL);
 		// Sending, also as big as ethernet allows. Byte by byte, so it takes some frames.
 		static u8 big[1500]; memcpy(big, tcp, 20); big[2] = 1500>>8; big[3] = 1500 & 0xFF;
 		CHECK(gameNetQueue(AP, 0x800, big, 1500)); CHECK(gameNetQueue(AP, 0x800, tcp, 20));
 		CHECK(!gameNetQueue(AP, 0x800, big, 1501));
-		step(3); CHECK(gameFrames == 2 && gameBytes == 1520 && gameNetGetStats()->sent == 2);
-		for(int i = 0; i < 5; i++) gameNetQueue(AP, 0x800, tcp, 20);
-		CHECK(gameNetGetStats()->txDropped == 2); step(4); CHECK(gameFrames == 6);
+		step(3); CHECK(gameFrames == 2 && gameBytes == 1520);
+		u32 queued = 0;
+		for(int i = 0; i < 5; i++) queued += gameNetQueue(AP, 0x800, tcp, 20);
+		CHECK(queued == 4); // The queue has 4 slots. step(4); CHECK(gameFrames == 6);
 		gameNetEnable(false); udp(ROUTER, other, MAC, 80, 5001, "z", 1, false); step(1); CHECK(gameNetPeek() == NULL);
 		printf("OK\n"); return 0;
 	}

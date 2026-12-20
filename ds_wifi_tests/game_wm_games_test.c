@@ -28,7 +28,6 @@ static u16 fifoCnt;
 DswShared g_shared;
 bool wifiGetAp(Ar6kAp *const out) { (void)out; return false; }
 const u8* wifiGetMac(void) { static const u8 mac[6]; return mac; }
-void netBroadcastUdp(const u16 port, const void *const data, const u32 size) { (void)port; (void)data; (void)size; }
 u32 AR6K_wmiSend(const u8 dst[6], const u16 type, const void *const data, const u32 size)
 {
 	(void)dst; (void)type; (void)data; (void)size; return 0;
@@ -93,7 +92,6 @@ static void resetState(void)
 	g_busy = NULL;
 	g_bufferPtr = NULL;
 	g_mutex = NULL;
-	g_shared.net[GN_STAT_FLAGS] = 0;
 }
 
 // Returns false if the game has no table in VRAM (not one of the games with this wireless library).
@@ -127,7 +125,7 @@ static bool checkGame(const char *const name, const u8 *const bin, const u32 siz
 	findFunctions(); CHECK(g_getBuffer == NULL); // Not while the code isn't in VRAM.
 	vramStat = 1;
 	findFunctions(); CHECK(g_getBuffer != NULL && g_returnResult != NULL);
-	CHECK((g_shared.net[GN_STAT_FLAGS] & (GN_FLAG_FUNCS | GN_FLAG_REPORTS)) == (GN_FLAG_FUNCS | GN_FLAG_REPORTS));
+	CHECK(g_bufferPtr != NULL && g_mutex != NULL); // Also found the buffer for reports in interrupts.
 	CHECK(((GnWord)GN_ADDR(g_getBuffer) & 3) == 0 && ((GnWord)GN_ADDR(g_returnResult) & 1) == 0);
 	CHECK((GN_ADDR(g_busy) & 0xFF7FFFFF) == 0x027FFF96);
 	printf("%s: table %08X, Disable %08X, buffer %08X, answer %08X\n", name, table,
