@@ -23,7 +23,7 @@ function(add_test_program name)
 	target_include_directories(${name} PRIVATE "${INC}")
 	# The same for all build types: The checks use assert() and the sanitizers need symbols for line numbers.
 	target_compile_options(${name} PRIVATE -g -O1 -UNDEBUG -w)
-	target_compile_definitions(${name} PRIVATE IO_MAP=0x400000000000ull) # See pc.h
+	target_compile_definitions(${name} PRIVATE IO_MAP=0x400000000000ull "HOST_NAME=\"Nintendo 3DS\"") # See pc.h
 	if(APPLE)
 		target_compile_definitions(${name} PRIVATE _XOPEN_SOURCE=700 _DARWIN_C_SOURCE) # For ucontext.h
 	endif()
