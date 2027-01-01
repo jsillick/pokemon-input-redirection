@@ -1,58 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
     Everything between the core and the game: Reads the network settings, connects after the start of the game and puts
-    the received buttons where the game reads them. Used if the game was started without nds-bootstrap (launcher.c) or if
-    the host has no space for this. In nds-bootstrap this is the DSi mode. In DS mode it has its own version in
-    ds_remote_host.h, with the same 3 files for patching the game.
+    the received buttons where the game reads them. The ds_remote_*.h files patch the game.
 */
 
 #include <string.h>
 #include "types.h"
 #include "platform.h"
-#include "drivers/tmio.h"
-#include "launcher.h"
-#ifdef OFFICIAL
 #include "official.h"
-#endif
 
 #define REG_VCOUNT      (*(vu16*)0x04000006)
 #define REG_TIMER(n)    (*(vu16*)(0x04000100 + (n) * 4))
 #define REG_SPICNT      (*(vu16*)0x040001C0)
 #define REG_SPIDATA     (*(vu16*)0x040001C2)
 #define REG_IME         (*(vu32*)0x04000208)
-#define REG_GPIO_WIFI   (*(vu16*)0x04004C04)
 #define SPI_BUSY        BIT(7)
 
 #define START_FRAME     (300u) // The game has finished its startup checks by then.
-#define CONNECT_LINES   (200u) // Of 263. The rest is for the game.
-#ifndef OFFICIAL
-#define CONNECT_FRAMES  (900u)
-#define FIRST_FAILURES  (2u)
-#else
 #define CONNECT_FRAMES  (18000u) // 5 minutes. The binary needs longer but the game continues in the meantime.
 #define FIRST_FAILURES  (10u)
-#endif
-#define RECONNECT_TRIES (10u)  // Takes about 7 minutes because the core waits longer after each one.
-#define KEY_LINES       (20u)  // Only used if many packets are waiting.
+#define RECONNECT_TRIES (10u)
 #define KEY_LAST_LINE   (165u) // So we never run in the VBlank. The game updates its graphics there.
-#define VBLANK_LINES    (6u)   // If the game doesn't read its buttons often enough.
-#define MENU_LINES      (100u) // The game is paused so there is more time than usual.
-#define MENU_DELAY      (30u)  // Frames. So pressing HOME twice by accident doesn't leave the game.
-#define MENU_TIMEOUT    (180u) // Frames. Don't open the menu much later than expected. Saving takes 60.
 #define TWICE_FRAMES    (120u)
 #define POWER_FRAMES    (10u)
 
 #define REG_SOUNDVOL    (*(vu8*)0x04000500)
 #define REG_I2CDATA     (*(vu8*)0x04004500)
 #define REG_I2CCNT      (*(vu8*)0x04004501)
-#define REG_WIFIIRQ     (*(vu16*)0x04808012) // W_IE like in nds-bootstrap. W_IF may stay set after a soft reset.
 #define PM_CONTROL      (0u)
 #define PM_POWER_OFF    BIT(6)
 #define MCU_DEVICE      (0x4Au)
 
-#define DSI_MODE        BIT(4)         // valueBits of nds-bootstrap. The launcher sets this one, too.
-#define IGM_ACCESSIBLE  BIT(9)
-#define OPEN_MENU       (0x4C4D4749u)  // "IGML"
+#define DSI_MODE        BIT(4)         // valueBits of nds-bootstrap.
 
 void run(uint32_t lines);
 
@@ -85,11 +64,6 @@ static void leaveCriticalSection(const int old)
 
 enum { WAITING, CONNECTING, RUNNING, OFF };
 
-typedef struct
-{
-	u32 portsel, clock, option, mask, gpio;
-} WifiRegs;
-
 // No network names, keys or addresses in here.
 struct
 {
@@ -97,10 +71,6 @@ struct
 	u32 frame, state;
 	u32 networks;     // Bits 0-2: Usable settings found.
 	u32 keyCalls, lastRun, vblankRuns, connectFrames;
-	u32 maskChanges;  // Somebody else has used the controller while we were running.
-	WifiRegs boot;    // Before the game has started.
-	WifiRegs start;   // After START_FRAME. Different if the game has started the Wi-Fi chip itself.
-	WifiRegs now;
 	u32 wl[9];        // See dsrWl.
 	u32 keys[4], tp[4];
 } g_hostStatus = {.magic = 0x54534844}; // "DHST"
@@ -108,28 +78,11 @@ const u32 g_hostStatusSize = sizeof(g_hostStatus);
 
 static DsrHostConfig g_config;
 static bool g_worked = false;
-static bool g_dsMemory = false; // Started by launcher.c.
-static volatile bool g_coreRuns = false;
 static u32 g_lostFailures; // Value of g_shared.failures when the connection was lost.
 
 static u32 g_homeCount, g_homeFrame, g_powerCount;
 static u32 g_powerFrame;   // When we asked to turn off the console. 0: Not.
-static u32 g_menuFrame;    // When HOME was pressed to open the in-game menu. 0: Not.
 static bool g_wantHome, g_wantPower;
-
-static void readRegs(WifiRegs *const out)
-{
-#ifdef OFFICIAL // Somebody else's.
-	memset(out, 0, sizeof(*out));
-	return;
-#endif
-	const Tmio *const regs = getTmioRegs(0);
-	out->portsel = regs->sd_portsel;
-	out->clock   = regs->sd_clk_ctrl;
-	out->option  = regs->sd_option;
-	out->mask    = regs->sd_status_mask;
-	out->gpio    = REG_GPIO_WIFI;
-}
 
 static u8 spi(const u8 val)
 {
@@ -206,44 +159,26 @@ static void addRandom(void)
 	}
 }
 
-static void callCore(const u32 lines)
-{
-	g_coreRuns = true;
-	run(lines);
-	g_coreRuns = false;
-}
-
-static void runCore(const u32 lines)
+static void runCore(void)
 {
 	const u32 frames = dsrFrame - g_hostStatus.lastRun;
 	g_hostStatus.lastRun = dsrFrame;
-	callCore(DSR_RUN(frames, lines));
+	run(DSR_RUN(frames, 0));
 }
 
 // The game has a second function for the touch screen hardware of the DSi. It is in the part of its code that only
 // exists in DSi mode. The game (or nds-bootstrap) decides which one is used.
 static void patchTouch(void)
 {
-	if(g_dsMemory)
-	{
-		dsrTpPatch();
-		return;
-	}
-
 	const bool twl = *(vu8*)0x02FFE1BF & BIT(0);
 	if(twl && (dsrTpScan(0x03000000, 0x03037000) || dsrTpScan(0x037C0000, 0x037F8000))) return;
 	dsrTpPatch();
 }
 
-// The additional memory of the DSi would only be a mirror here. Branches don't work in the copies.
 static void patchWireless(void)
 {
-	if(!g_dsMemory)
-	{
-		dsrWlPatch();
-		if(dsrWl.entry == 0) dsrWlScan(0x03000000, 0x03037000); // DSi WRAM, depends on the game.
-	}
-	else if(!dsrWlScan(0x037F8000, 0x0380F000)) dsrWlScanRam();
+	dsrWlPatch();
+	if(dsrWl.entry == 0) dsrWlScan(0x03000000, 0x03037000); // DSi WRAM, depends on the game.
 }
 
 // In DSi mode the game connects the antenna to the radio of the DS while its wireless communication is on, for example
@@ -278,7 +213,7 @@ static bool patchRadioSwitchIn(const u32 start, const u32 end)
 
 static void patchRadioSwitch(void)
 {
-	if(g_dsMemory || patchRadioSwitchIn(0x037F8000, 0x0380F000)) return;
+	if(patchRadioSwitchIn(0x037F8000, 0x0380F000)) return;
 	patchRadioSwitchIn(0x02FE0000, 0x02FFB000);
 }
 
@@ -353,13 +288,8 @@ static void leaveToHome(void)
 	while(1);
 }
 
-static vu32* sharedAddr(void)
-{
-	return (vu32*)((valueBits & isSdk5) ? 0x02FFFA0C : 0x027FFA0C);
-}
-
 // Also does what was asked for as soon as the game has finished saving.
-static void checkHomePower(const bool inMenu, const u32 menuFrames)
+static void checkHomePower(void)
 {
 	if(g_powerFrame != 0 && dsrFrame - g_powerFrame >= POWER_FRAMES && !spiBusy())
 	{
@@ -374,11 +304,7 @@ static void checkHomePower(const bool inMenu, const u32 menuFrames)
 	if(g_shared.home != g_homeCount)
 	{
 		g_homeCount = g_shared.home;
-		if(inMenu)                                       g_wantHome = menuFrames >= MENU_DELAY;
-#ifndef OFFICIAL // Without interrupts there are no threads either, so we couldn't control the menu or close it again.
-		else if(*g_config.valueBits & IGM_ACCESSIBLE)    g_menuFrame = dsrFrame;
-#endif
-		else if(g_homeFrame != 0 && dsrFrame - g_homeFrame <= TWICE_FRAMES) g_wantHome = true;
+		if(g_homeFrame != 0 && dsrFrame - g_homeFrame <= TWICE_FRAMES) g_wantHome = true;
 		g_homeFrame = dsrFrame;
 	}
 
@@ -391,20 +317,6 @@ static void checkHomePower(const bool inMenu, const u32 menuFrames)
 		setPowerOff(true);
 	}
 	else if(g_wantHome) leaveToHome();
-}
-
-// nds-bootstrap looks at this in its own VBlank handler in the next frame. It may have to wait for the SD card.
-static void openMenu(void)
-{
-	if(g_menuFrame == 0 || *g_config.saveTimer != 0) return;
-
-	vu32 *const request = &sharedAddr()[5];
-	if(dsrFrame - g_menuFrame < MENU_TIMEOUT && REG_WIFIIRQ == 0) *request = OPEN_MENU;
-	else
-	{
-		if(*request == OPEN_MENU) *request = 0;
-		g_menuFrame = 0;
-	}
 }
 
 static void lostConnection(void)
@@ -427,33 +339,6 @@ static void updateMenuStatus(void)
 	g_config.menu->status[1] = (ip>>16)<<8 | status<<24;
 }
 
-static void connect(void);
-
-// Called by the in-game menu once per frame because there are no interrupts.
-__attribute__((unused)) static uint32_t menuFrame(const uint32_t first)
-{
-	static u32 frames;
-	if(first)
-	{
-		frames = 0;
-		g_menuFrame = 0;
-	}
-	if(frames < MENU_DELAY) frames++;
-
-	dsrFrame++;
-	if(*g_config.saveTimer > 0 && ++*g_config.saveTimer == 60) *g_config.saveTimer = 0;
-	if(g_hostStatus.state == CONNECTING) connect();
-	else if(g_hostStatus.state == RUNNING)
-	{
-		runCore(MENU_LINES);
-		if(!g_shared.connected) lostConnection();
-	}
-	checkHomePower(true, frames);
-	updateMenuStatus();
-
-	return (g_hostStatus.state == RUNNING ? g_shared.pressed & 0xFFF : 0);
-}
-
 static u32 dsrTouched(void)
 {
 	return g_hostStatus.state == RUNNING ? g_shared.touch : 0;
@@ -461,10 +346,6 @@ static u32 dsrTouched(void)
 
 static void updateStatus(void)
 {
-	const u32 mask = g_hostStatus.now.mask;
-	readRegs(&g_hostStatus.now);
-	if(g_hostStatus.state == RUNNING && mask != g_hostStatus.now.mask) g_hostStatus.maskChanges++;
-
 	g_hostStatus.frame = dsrFrame;
 	memcpy(g_hostStatus.wl, &dsrWl, sizeof(g_hostStatus.wl));
 	memcpy(g_hostStatus.keys, &dsrKeys, sizeof(g_hostStatus.keys));
@@ -475,7 +356,7 @@ static void updateStatus(void)
 // waiting for the next try. The core returns immediately then.
 static void connect(void)
 {
-	callCore(CONNECT_LINES);
+	run(DSR_RUN(1, 0));
 	if(g_shared.connected)
 	{
 		g_worked = true;
@@ -512,7 +393,6 @@ static void newVblank(void)
 	{
 		case WAITING:
 			if(dsrFrame < START_FRAME) break;
-			readRegs(&g_hostStatus.start);
 			addRandom();
 			// Before the core switches off the radio of the DS.
 			patchWireless();
@@ -536,18 +416,15 @@ static void newVblank(void)
 			checkRadioSwitch();
 			if(dsrFrame - g_hostStatus.lastRun > 2)
 			{
-				runCore(VBLANK_LINES);
+				runCore();
 				g_hostStatus.vblankRuns++;
 			}
 			// For example after the HOME Menu dialog of the 3DS. It stops everything here, including us.
 			if(!g_shared.connected) lostConnection();
 			break;
 	}
-	checkHomePower(false, 0);
-	openMenu();
-#ifdef OFFICIAL
+	checkHomePower();
 	updateMenuStatus();
-#endif
 	updateStatus();
 }
 
@@ -561,64 +438,28 @@ static void newKeys(u16 *const extKeys, const u16 value)
 	if(g_hostStatus.state != RUNNING) return;
 
 	// Interrupts are handled one after the other so this can't happen while the core is already running.
-	if(REG_VCOUNT <= KEY_LAST_LINE) runCore(KEY_LINES);
+	if(REG_VCOUNT <= KEY_LAST_LINE) runCore();
 	const u32 pressed = g_shared.pressed;
 	dsrKeys.everPressed |= pressed;
 	*(vu16*)((u32)extKeys - 0x30) &= ~(pressed & 0x3FF);
 	*(vu16*)extKeys &= ~(pressed & 0xC00);
 }
 
-void hostUseLauncher(void)
-{
-	g_dsMemory = true;
-}
-
-// The patches in the game are repeated once per frame if necessary. The core doesn't notice anything.
-void hostReset(void)
-{
-	if(g_coreRuns) // Interrupted, it can't continue.
-	{
-		g_coreRuns = false;
-		g_hostStatus.state = OFF;
-	}
-	if(g_hostStatus.state == WAITING) dsrFrame = 0;
-
-	dsrWlPending = NULL; // Nobody waits for it anymore.
-	dsrWl.state  = 0;
-	dsrWl.mode   = 0;
-	g_homeFrame  = 0;
-	g_wantHome   = false;
-	g_wantPower  = false;
-}
-
-bool hostHasNetworks(void)
-{
-	return g_hostStatus.networks != 0;
-}
-
 void hostInit(DsrHostConfig *const config)
 {
-#ifdef OFFICIAL
 	if(!officialPatch()) return;
-#endif
 	g_config = *config;
 	valueBits = config->sdk5 ? isSdk5 : 0;
 	g_game.arm9destination = config->arm9;
 
-	readRegs(&g_hostStatus.boot);
 	loadNetworks();
 	addRandom();
 
 	config->newVblank = newVblank;
 	config->newKeys   = newKeys;
-#ifndef OFFICIAL
-	config->menu->frame = menuFrame;
-#endif
 }
 
-#ifdef OFFICIAL
 const u8* officialMac(void)
 {
 	return dsrMac;
 }
-#endif

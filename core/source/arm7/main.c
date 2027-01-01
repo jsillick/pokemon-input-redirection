@@ -16,35 +16,18 @@
 #define LINES          (263u)
 #define STACK_WORDS    (0x2000u / 4)
 #define STACK_PATTERN  (0x5AC3C35Au)
-#define RETRY_MS       (5000u)
-#define STABLE_MS      (60000u)
-#define RESTART_MS     (5000u)
+#define RETRY_MS       (1000u) // The game isn't disturbed by this, and the thread in official.c waits between its tries.
 
 void coSwitch(void **oldSp, void *newSp);
-
-// Per frame before we are connected. The sound of most games is updated every 82 lines so never stop it for longer.
-#define CONNECT_LINES  (64u)
-#define URGENT_LINES   (190u) // For the key exchange if it failed before. The router repeats its messages after a short time.
 
 DsrShared g_shared = {0};
 
 alignas(8) static u32 g_stack[STACK_WORDS];
 static void *g_sp = NULL, *g_hostSp;
-static u32 g_startLine, g_budget;
-
-static u32 elapsedLines(void)
-{
-	const u32 line = REG_VCOUNT;
-	return (line >= g_startLine ? line - g_startLine : line + LINES - g_startLine);
-}
 
 static void publish(void)
 {
-	const WifiStatus *const status = wifiGetStatus();
-	g_shared.step             = status->step;
-	g_shared.bootStep         = status->bootStep;
-	g_shared.disconnectReason = status->disconnectReason;
-	if(status->rejectedCmd != 0) g_shared.rejectedCmd = status->rejectedCmd; // Keep it for the next tries.
+	g_shared.step = wifiGetStep();
 
 	const u8 *const ip = wifiGetIp();
 	if(ip != NULL) for(u32 i = 0; i < 4; i++) g_shared.ip[i] = ip[i];
@@ -62,104 +45,19 @@ void coYield(void)
 	coSwitch(&g_sp, g_hostSp);
 }
 
-static bool g_blocking = false;
-static u32 g_lastLine;
-
-// Nobody calls run() in a block so we have to count the frames ourselves.
-static void countFrames(void)
-{
-	const u32 line = REG_VCOUNT;
-	if(line < g_lastLine)
-	{
-		g_shared.frames++;
-		g_shared.blockFrames++;
-	}
-	g_lastLine = line;
-}
-
-void coBlock(const bool block)
-{
-	if(block == g_blocking) return;
-
-	if(block) coYield(); // Start with a full frame.
-	g_lastLine = REG_VCOUNT;
-	g_blocking = block;
-}
-
-void coPoll(void)
-{
-	if(g_blocking)                         countFrames();
-	else if(elapsedLines() >= g_budget) coYield();
-}
-
-static bool g_keysFailed = false;
-
-static bool isKeyExchange(void)
-{
-	const WifiStep step = wifiGetStatus()->step;
-	return step == WIFI_STEP_MSG1 || step == WIFI_STEP_MSG3;
-}
-
-static bool isUrgent(void)
-{
-	return g_keysFailed && isKeyExchange();
-}
-
-void coWait(void)
-{
-	if(g_blocking || g_shared.connected || isUrgent()) coPoll();
-	else                                               coYield(); // Leave the time to the game.
-}
-
 u32 getMs(void)
 {
 	return g_shared.frames * 67 / 4; // 59.83 frames per second.
 }
 
-void TIMER_sleepMs(const u32 ms)
+u32 PRNG_GetRand0(void)
 {
-	if(g_blocking)
-	{
-		// 15.7 lines per ms.
-		u32 last = REG_VCOUNT;
-		for(u32 lines = ms * 16 + 1; lines > 0;)
-		{
-			countFrames();
-			const u32 line = REG_VCOUNT;
-			if(line == last) continue;
-			last = line;
-			lines--;
-		}
-		return;
-	}
-
-	const u32 start = getMs();
-	do coYield(); while(getMs() - start < ms);
-}
-
-void TIMER_sleepUs(const u32 us)
-{
-	TIMER_sleepMs(us / 1000);
-}
-
-static u32 getRandom(void)
-{
-	// The WiFi code hashes this. The counters only make sure that numbers are different when they are used again.
+	// The counters only make sure that numbers are different when they are used again.
 	static u32 pos = 0;
 	const u32 val = g_shared.random[pos % 16];
 	pos++;
 
 	return val ^ g_shared.frames ^ (u32)REG_VCOUNT<<16 ^ pos<<25;
-}
-
-u32 PRNG_GetRand0(void)
-{
-	return getRandom();
-}
-
-u32 PRNG_GetRand1(void)
-{
-	return getRandom();
 }
 
 static void stopIfRequested(void)
@@ -180,21 +78,8 @@ static bool isConfigured(void)
 	return false;
 }
 
-DsrTry* curTry(void)
-{
-	const u32 num = g_shared.numTries;
-	return (DsrTry*)&g_shared.tries[num == 0 ? 0 : (num > DSR_MAX_TRIES ? DSR_MAX_TRIES : num) - 1];
-}
-
 static void coMain(void)
 {
-	u32 variant = 0;
-	bool worked = false;
-	// After losing the connection. The game gets slower during each try, so wait longer each time.
-#ifndef OFFICIAL
-	static const u8 retrySeconds[5] = {0, 5, 15, 30, 60};
-	u32 retries = 0;
-#endif
 	if(!isConfigured()) g_shared.error = DSR_ERR_NO_CONFIG;
 
 	while(true)
@@ -208,20 +93,13 @@ static void coMain(void)
 
 		const u32 start = g_shared.frames;
 		g_shared.numTries++;
-		memset(curTry(), 0, sizeof(DsrTry));
-		curTry()->variant = variant;
-#ifndef OFFICIAL
-		bool broken = false;
-#endif
 		u32 res = wifiStart();
 		if(res == 0)
 		{
 			g_shared.connectFrames = g_shared.frames - start;
 			g_shared.maxLines = 0;
-			worked = true;
 
-			const u32 connected = getMs();
-			u32 last = connected;
+			u32 last = getMs();
 			while(res == 0)
 			{
 				coYield();
@@ -231,55 +109,28 @@ static void coMain(void)
 				res = wifiUpdate(now - last);
 				last = now;
 			}
-#ifndef OFFICIAL
-			if(last - connected >= STABLE_MS) retries = 0;
-			// The chip doesn't answer anymore. Most likely a soft reset: The game has set up the hardware again.
-			broken = res != WIFI_ERR_DISCONNECTED && res != WIFI_ERR_LOST;
-#endif
 		}
 
-		coBlock(false);
-
-		// Keep the state for debugging. wifiStart() and wifiUpdate() already turned everything off.
-		if(isKeyExchange()) g_keysFailed = true;
+		// Keep the state for debugging.
 		g_shared.error     = res;
-		g_shared.errorStep = wifiGetStatus()->step;
-		curTry()->error = res;
-		curTry()->step  = wifiGetStatus()->step;
-		if(!worked) variant = (variant + 1) % 4;
+		g_shared.errorStep = wifiGetStep();
 		if(g_shared.failures == 0)
 		{
 			g_shared.firstError = res;
-			g_shared.firstStep  = wifiGetStatus()->step<<8 | wifiGetStatus()->bootStep;
+			g_shared.firstStep  = wifiGetStep()<<8;
 		}
 		g_shared.failures++;
 
-#ifdef OFFICIAL // The game isn't disturbed by this, and the thread in official.c waits between its tries.
-		const u32 delay = 1000;
-#else
-		u32 delay = RETRY_MS;
-		if(broken) delay = RESTART_MS; // Don't use the hardware before the game has finished its startup. Not counted.
-		else if(worked)
-		{
-			delay = retrySeconds[retries] * 1000u;
-			if(retries < sizeof(retrySeconds) - 1) retries++;
-		}
-#endif
 		const u32 failed = getMs();
-		while(getMs() - failed < delay && g_shared.stop == 0) coYield();
+		while(getMs() - failed < RETRY_MS && g_shared.stop == 0) coYield();
 	}
 }
 
+// Everything takes much less than a frame, so the number of lines in the argument isn't needed.
 void run(uint32_t lines)
 {
-	const u32 frames = (lines>>16 == 0 ? 1 : (lines>>16) - 1); // See DSR_RUN().
-	lines &= 0xFFFF;
-
-	g_startLine = REG_VCOUNT;
-	if(g_shared.connected) g_budget = lines;
-	else                   g_budget = (isUrgent() ? URGENT_LINES : CONNECT_LINES);
-	const bool keys = isKeyExchange();
-	g_shared.frames += frames;
+	const u32 startLine = REG_VCOUNT;
+	g_shared.frames += (lines>>16 == 0 ? 1 : (lines>>16) - 1); // See DSR_RUN().
 
 	const bool first = g_sp == NULL;
 	if(first)
@@ -307,8 +158,8 @@ void run(uint32_t lines)
 		}
 	}
 
-	const u32 used = elapsedLines();
+	const u32 line = REG_VCOUNT;
+	const u32 used = (line >= startLine ? line - startLine : line + LINES - startLine);
 	g_shared.lines = used;
-	if(keys) g_shared.keyLines += used;
 	if(!first && used > g_shared.maxLines) g_shared.maxLines = used;
 }

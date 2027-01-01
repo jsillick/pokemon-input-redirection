@@ -65,31 +65,25 @@ The program is `build/bin/pokemon-input-redirection.bin`.
 |---|---|
 | `-DDEVKITPRO=<folder>` | devkitPro is not in `/opt/devkitpro`. The environment variable `DEVKITPRO` works, too. |
 | `-DDSI_WIFI_BINARIES_DIR=<folder>` | To test the program with a copy of DSi-Wi-Fi-binaries. Needs the Python package `unicorn`. |
-| `-DNDS_BOOTSTRAP_DIR=<folder>` | For the tests of the older program that need its nds-bootstrap fork. They are skipped without it. |
 
 | Folder | Contents |
 |---|---|
-| `core` | The programs. `source/arm7/official.c` shares the connection with nds-bootstrap's WPA2 support. |
-| `include` | Interface between the programs and what loads them |
+| `core` | The program. `source/arm7/official.c` shares the connection with nds-bootstrap's WPA2 support. |
+| `include` | Interface between the program and nds-bootstrap, which has a copy of it |
 | `tests` | Tests for the PC |
-| `test`, `tools` | Test program for the console and scripts, both for the older program |
-
-## Other DS games
-
-An older program in this repository also works in other DS games, such as Mario Kart DS, but the game can't go online at the same
-time. It isn't developed further. See [docs/older-program.md](docs/older-program.md).
+| `tools` | `set_ip.py` makes the program ask the router for a certain address, `read_ram_dump.py` shows its status in a RAM dump. |
 
 ## Credits
 
-- The Wi-Fi code comes from the GBA remote input in [jsillick/Luma3DS](https://github.com/jsillick/Luma3DS), and before that from [jsillick/open_agb_firm](https://github.com/jsillick/open_agb_firm/tree/remote-input) (branch `remote-input`).
-- [DSiWifi](https://github.com/shinyquagsire23/dsiwifi) by Max Thomas: startup of the Wi-Fi chip, message and command formats.
-- [libn3ds](https://github.com/profi200/libn3ds) by profi200: SDIO controller code.
-- [Luma3DS](https://github.com/LumaTeam/Luma3DS) by Aurora Wright, TuxSH and contributors: helper files and the InputRedirection format.
-- [calico](https://github.com/devkitPro/calico) by devkitPro: reference for the startup of the Wi-Fi chip.
 - [nds-bootstrap](https://github.com/DS-Homebrew/nds-bootstrap) by the DS-Homebrew team, which makes remote input for DS games possible.
+- [DSi-Wi-Fi-binaries](https://github.com/mikelan98/DSi-Wi-Fi-binaries) by mikelan98, which provide the WPA2 connection.
+- [Luma3DS](https://github.com/LumaTeam/Luma3DS) by Aurora Wright, TuxSH and contributors: helper files and the InputRedirection format.
 
 Much of the code was written with the help of AI (Claude).
 
+The older program that also worked in other DS games was removed. Its last version is
+[b004c2b](https://github.com/jsillick/pokemon-input-redirection/tree/b004c2b).
+
 ## License
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). Parts are based on DSiWifi, which uses the MIT license, see [licenses/dsiwifi_license.txt](licenses/dsiwifi_license.txt).
+GPL-3.0-or-later, see [LICENSE](LICENSE).

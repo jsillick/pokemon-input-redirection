@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
     Remote input together with the official WPA2 support of nds-bootstrap (DSI_WIFI, the binaries 831D, 7FBD and 6FEF of
-    https://github.com/mikelan98/DSi-Wi-Fi-binaries). This replaces our own Wi-Fi code in pokemon-input-redirection.bin.
+    https://github.com/mikelan98/DSi-Wi-Fi-binaries).
 
     The binary has its own driver for the Wi-Fi chip and only turns it on while the game uses Nintendo WFC. We turn it on
     soon after the start of the game and keep the connection, and the game gets to use the same one:
@@ -114,7 +114,7 @@ static u16 g_aid;
 static Ap g_aps[MAX_AP];
 static s32 g_numAps;
 
-static WifiStatus g_status;
+static WifiStep g_step;
 static bool g_running;
 static u32 g_runningLink;
 
@@ -486,7 +486,7 @@ bool officialPatch(void)
 	return true;
 }
 
-// ---- Replaces wifi.c, runs in interrupts ----
+// ---- The functions in wifi.h, run in interrupts ----
 
 static void netSend(const u8 dst[6], const u16 type, const void *const data, const u32 size)
 {
@@ -506,7 +506,7 @@ static void netUdp(const u16 port, const u8 *const data, const u32 size)
 u32 wifiStart(void)
 {
 	g_running     = false;
-	g_status.step = WIFI_STEP_CONNECT;
+	g_step        = WIFI_STEP_CONNECT;
 	g_go          = true;
 	u32 start = getMs();
 	while(!isLinked())
@@ -515,7 +515,7 @@ u32 wifiStart(void)
 		coYield();
 	}
 
-	g_status.step = WIFI_STEP_IP;
+	g_step        = WIFI_STEP_IP;
 	g_runningLink = g_linkCount;
 	g_rx.out      = g_rx.in;
 	g_running     = true;
@@ -576,9 +576,9 @@ void wifiStop(void)
 	g_go      = false;
 }
 
-const WifiStatus* wifiGetStatus(void)
+WifiStep wifiGetStep(void)
 {
-	return &g_status;
+	return g_step;
 }
 
 const u8* wifiGetIp(void)

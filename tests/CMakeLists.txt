@@ -2,9 +2,6 @@
 # Tests for the PC: ctest --test-dir build --output-on-failure
 set(ROOT "${PROJECT_SOURCE_DIR}")
 set(INC "${CMAKE_CURRENT_BINARY_DIR}")
-set(WIFI ar6k_boot ar6k_htc ar6k_wmi input_redirection net wifi wpa wpa_crypto)
-list(TRANSFORM WIFI PREPEND "${ROOT}/core/source/wifi/")
-list(TRANSFORM WIFI APPEND ".c")
 
 function(add_test_program name)
 	add_executable(${name} ${ARGN})
@@ -31,79 +28,38 @@ function(extract output input)
 	)
 endfunction()
 
-function(add_python_test name script)
-	add_test(NAME ${name} COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/${script}" ${ARGN})
-	set_property(TEST ${name} PROPERTY SKIP_RETURN_CODE 77)
-endfunction()
-
-# The WiFi code against a simulated chip and router.
-extract(ar6k_sdio.c "${ROOT}/core/source/wifi/ar6k_sdio.c" --all --replace 0x04004C04 "(IO_MAP + 0x04004C04)")
-list(APPEND WIFI "${INC}/ar6k_sdio.c")
+# The network code and the packets of the apps against a simulated router.
 if(APPLE)
 	# net.c puts a variable into the section .data, which has another name there. It only matters for the console.
 	set_source_files_properties("${ROOT}/core/source/wifi/net.c" PROPERTIES COMPILE_OPTIONS "-Dsection(x)=unused")
 endif()
-add_test_program(sim sim.c ${WIFI})
-sanitize(sim -fsanitize=address,undefined)
-add_test(NAME sim COMMAND sim)
+add_test_program(net_test net_test.c "${ROOT}/core/source/wifi/net.c" "${ROOT}/core/source/wifi/input_redirection.c")
+sanitize(net_test -fsanitize=address,undefined)
+add_test(NAME network COMMAND net_test)
 
 # When it connects again and what it does without settings.
 extract(arm7_main.inc "${ROOT}/core/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)")
 add_test_program(arm7_test arm7_test.c "${INC}/arm7_main.inc")
 sanitize(arm7_test -fsanitize=undefined)
-add_test(NAME reconnect_arm7 COMMAND arm7_test)
-add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
+add_test(NAME reconnect COMMAND arm7_test)
+add_test(NAME reconnect_no_networks COMMAND arm7_test config)
 
-# HOME, POWER and the in-game menu in DSi mode.
+# HOME, POWER and the status line of the in-game menu.
 set(HOST_C "${ROOT}/core/source/arm7/host.c")
-extract(host.inc "${HOST_C}" --defines "(?!REG_)[A-Z_]+ *(\\(|BIT\\()")
-extract(host2.inc "${HOST_C}" "static void callCore" "static void checkHomePower" "static void openMenu" "static void lostConnection"
-	"static void updateMenuStatus" "static void connect" "__attribute__((unused)) static uint32_t menuFrame")
-add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
+extract(host.inc "${HOST_C}" --defines "(?!REG_)[A-Z_]+ *(\\(|BIT\\()" "static void checkHomePower" "static void lostConnection"
+	"static void updateMenuStatus" "static void connect")
+add_test_program(host_test host_test.c "${INC}/host.inc")
 sanitize(host_test -fsanitize=address,undefined)
-add_test(NAME menu_dsi_mode COMMAND host_test)
+add_test(NAME home_power COMMAND host_test)
 
-# How games are changed when they are started without nds-bootstrap.
-extract(launcher.inc "${ROOT}/core/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" --replace 0x02E00000 "(IO_MAP + 0x02E00000)"
-	"static u32* findVblank"
-	"static bool isWram" "static u32* findVblankTitle" "static u32 patchKeysTitle" "static u32* findResetTitle" "static bool patchKeysArm" "static bool patchKeysThumb" "static u32 patchKeys" "static bool usesSdk5")
-add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
-add_test(NAME launcher COMMAND launcher_test)
-
-# The finished files.
-add_python_test(core_header header_test.py "${BIN_DIR}/core_3ds.bin" "${ROOT}/include")
+# The finished file.
+add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/header_test.py"
+	"${BIN_DIR}/pokemon-input-redirection.bin" "${ROOT}/include")
 
 # Needs the package unicorn and the binaries of https://github.com/mikelan98/DSi-Wi-Fi-binaries, which we can't include.
 if(DSI_WIFI_BINARIES_DIR)
-	add_python_test(official official_test.py "${PROJECT_BINARY_DIR}/programs/core/pokemon-input-redirection.elf" "${DSI_WIFI_BINARIES_DIR}")
-endif()
-
-# These need the fork of nds-bootstrap.
-set(RETAIL "${NDS_BOOTSTRAP_DIR}/retail")
-set(HOST_H "${RETAIL}/cardenginei/arm7/include/ds_remote_host.h")
-set(BOOTSTRAP_TESTS menu_ds_mode rom_map hooks_twlsdk hooks_twlsdk3)
-if(NOT EXISTS "${HOST_H}")
-	message(STATUS "The nds-bootstrap fork was not found in ${NDS_BOOTSTRAP_DIR}. Its tests are skipped.")
-	foreach(name ${BOOTSTRAP_TESTS})
-		add_test(NAME ${name} COMMAND Python3::Interpreter -c
-			"print('Needs the nds-bootstrap fork. Set NDS_BOOTSTRAP_DIR and run cmake again.'); raise SystemExit(77)")
-		set_property(TEST ${name} PROPERTY SKIP_RETURN_CODE 77)
-	endforeach()
-else()
-	extract(twice.inc "${HOST_H}" "static bool dsrPressedTwice")
-	extract(menu.inc "${HOST_H}" --defines DSR_MENU "static void dsrCheckPower" "static void dsrEndPowerOff"
-		"static void dsrCheckLost" "u32 dsrMenuStatus" "u32 dsrMenuFrame")
-	add_test_program(exit_test exit_test.c "${ROOT}/core/source/wifi/input_redirection.c" "${INC}/twice.inc" "${INC}/menu.inc")
-	sanitize(exit_test -fsanitize=address,undefined)
-	add_test(NAME menu_ds_mode COMMAND exit_test)
-	add_python_test(rom_map rom_map_test.py "${RETAIL}/bootloaderi/source/arm7/main.arm7.c"
-		"${RETAIL}/common/include/locations.h" "${CMAKE_CURRENT_BINARY_DIR}")
-	foreach(sdk twlsdk twlsdk3)
-		set(dir "${CMAKE_CURRENT_BINARY_DIR}/${sdk}") # They run at the same time with ctest -j.
-		file(MAKE_DIRECTORY "${dir}")
-		add_python_test(hooks_${sdk} hook_test.py "${RETAIL}/cardenginei/arm7_${sdk}/build/cardenginei_arm7_${sdk}.elf"
-			"${DEVKITPRO}/devkitARM/bin/arm-none-eabi-nm" "${dir}")
-	endforeach()
+	add_test(NAME official COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/official_test.py"
+		"${PROJECT_BINARY_DIR}/programs/core/pokemon-input-redirection.elf" "${DSI_WIFI_BINARIES_DIR}")
 endif()
 
 get_property(names DIRECTORY PROPERTY TESTS)
