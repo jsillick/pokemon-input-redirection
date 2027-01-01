@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Runs main.c of the ARM7 binary on a PC like a host would do it: When does it try to connect again and how much time
-// does it take from the game? The WiFi code is replaced.
+// Runs main.c of the ARM7 binary on a PC like a host would do it: When does it try to connect again and what does
+// it tell the host? The WiFi code is replaced.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,22 +24,20 @@ void coSwitch(void **oldSp, void *newSp)
 #define CHECK(x) do { if(!(x)) { printf("check failed: %s (line %d)\n", #x, __LINE__); exit(1); } } while(0)
 
 // ---- WiFi ----
-#define CHIP_ERROR  (0x400000u) // What tmio.c returns if the chip doesn't answer.
-static WifiStatus g_status;
+static WifiStep g_step;
 static u32 g_starts, g_stops, g_startError, g_updateError, g_msSum;
-static WifiStep g_failStep = WIFI_STEP_SCAN;
 static bool g_on;
 static const u8 IP[4] = {192, 168, 1, 77};
-const WifiStatus* wifiGetStatus(void) { return &g_status; }
+WifiStep wifiGetStep(void) { return g_step; }
 const u8* wifiGetIp(void) { return g_on ? IP : NULL; }
 u32 wifiStart(void)
 {
 	const u32 res = g_startError;
 	g_starts++;
-	g_status.step = g_failStep;
+	g_step = WIFI_STEP_CONNECT;
 	coYield();
 	if(res != 0) return res;
-	g_status.step = WIFI_STEP_IP;
+	g_step = WIFI_STEP_IP;
 	g_on = true;
 	return 0;
 }
@@ -92,14 +90,14 @@ int main(int argc, char **argv)
 	}
 	g_shared.networks[1].ssidSize = 4;
 
-	// It never worked: Always the same time, but with other settings each time.
+	// It never worked. The thread in official.c has its own pauses, so this one is short.
 	g_startError = WIFI_ERR_NOT_FOUND; frames(2); CHECK(g_starts == 1 && g_shared.failures == 1);
 	for(u32 i = 0; i < 5; i++)
 	{
-		CHECK(secondsToNextTry() == 5 && curTry()->variant == (i + 1) % 4);
-		frames(1); CHECK(g_shared.failures == i + 2 && !g_shared.connected);
+		CHECK(secondsToNextTry() == 1);
+		frames(1); CHECK(g_shared.failures == i + 2 && !g_shared.connected && g_shared.error == WIFI_ERR_NOT_FOUND);
 	}
-	g_startError = 0; CHECK(secondsToNextTry() == 5); connectNow();
+	g_startError = 0; CHECK(secondsToNextTry() == 1); connectNow();
 	CHECK(g_shared.pressed == 0x805 && memcmp((void*)g_shared.ip, IP, 4) == 0);
 	g_home = true; frames(1); CHECK(g_shared.home == 1);
 
@@ -108,28 +106,10 @@ int main(int argc, char **argv)
 	ms = g_msSum; for(u32 i = 0; i < 20; i++) run(DSR_RUN(3, 20)); CHECK(g_msSum - ms >= 990 && g_msSum - ms <= 1020);
 	ms = g_msSum; for(u32 i = 0; i < 20; i++) run(DSR_RUN(0, 20)); CHECK(g_msSum == ms);
 
-	// The connection is lost: First immediately, then less often because it slows down the game.
+	// The connection is lost.
 	g_updateError = WIFI_ERR_LOST; g_startError = WIFI_ERR_NOT_FOUND;
-	CHECK(secondsToNextTry() == 0); CHECK(g_shared.pressed == 0 && !g_shared.connected);
-	static const u32 waits[6] = {5, 15, 30, 60, 60, 60};
-	for(u32 i = 0; i < 6; i++) CHECK(secondsToNextTry() == waits[i]);
-
-	// The waiting times start again only if the connection has worked for a minute.
-	g_startError = 0; CHECK(secondsToNextTry() == 60); connectNow(); frames(30 * 60);
-	g_updateError = WIFI_ERR_DISCONNECTED; CHECK(secondsToNextTry() == 60); connectNow(); frames(70 * 60);
-	g_updateError = WIFI_ERR_DISCONNECTED; CHECK(secondsToNextTry() == 0); connectNow(); frames(70 * 60);
-
-	// After a soft reset the chip doesn't answer. Wait until the game has finished its startup. The router may refuse the
-	// first try then, so the next one must follow immediately.
-	g_updateError = CHIP_ERROR; g_startError = WIFI_ERR_DISCONNECTED;
-	CHECK(secondsToNextTry() == 5); CHECK(secondsToNextTry() == 0);
-	g_startError = 0; CHECK(secondsToNextTry() == 5); connectNow(); frames(70 * 60);
-
-	// Time per frame while connecting. More for the key exchange, but only if it failed before.
-	g_updateError = WIFI_ERR_LOST; g_startError = WIFI_ERR_HANDSHAKE; g_failStep = WIFI_STEP_MSG1;
-	CHECK(secondsToNextTry() == 0); frames(1); CHECK(g_budget == CONNECT_LINES);
-	g_startError = 0; CHECK(secondsToNextTry() == 5); frames(1); CHECK(g_budget == URGENT_LINES);
-	connectNow(); CHECK(g_budget == 20); // What the host wants.
+	CHECK(secondsToNextTry() == 1); CHECK(g_shared.pressed == 0 && !g_shared.connected);
+	g_startError = 0; CHECK(secondsToNextTry() == 1); connectNow();
 
 	// Never again after the host has asked to stop.
 	g_shared.stop = 1; frames(2); CHECK(g_shared.stopped && g_stops == 1 && !g_shared.connected);

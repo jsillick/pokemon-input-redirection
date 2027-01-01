@@ -112,8 +112,8 @@ __attribute__((target("arm"), noinline, used)) static u16* dsrWlRequest(u16* msg
 #define DSR_IPC_FIFO_CNT  (*(vu16*)0x04000184)
 #define DSR_IPC_FIFO_SEND (*(vu32*)0x04000188)
 
-// The radio reports each beacon it has sent while the game waits for other players. Before GoldenEye 007 stops that, it
-// waits until 2 beacons have told everybody. So send the same message to the ARM9 as the game's WM library would.
+// The radio reports each beacon it has sent while the game waits for other players. Before a game stops that, it
+// may wait until 2 beacons have told everybody. So send the same message to the ARM9 as the game's WM library would.
 static void dsrWlBeacon(void) {
 	if (dsrWl.state != 0x40 || dsrWlMutex == NULL || (s32)(dsrFrame - dsrWlBeaconFrame) < 0) return;
 
@@ -210,12 +210,12 @@ static bool dsrWlScan(u32 start, const u32 end) {
 	return false;
 }
 
-// Some games leave the library in main RAM. The address depends on the SDK and on whether they have extra DSi features.
+// The library in main RAM. The address depends on the SDK and on whether the game has extra DSi features.
 static void dsrWlScanRam(void) {
 	if ((valueBits & isSdk5) && *(vu8*)0x02FFFE12 != 0) { // Unit code in the header.
-		dsrWlScan(0x02FE0000, 0x02FFB000); // Pokemon Black/White.
-	} else if (!dsrWlScan(0x027C0000, 0x027D8000)) { // Super Mario 64 DS.
-		dsrWlScan(0x027E0000, 0x027FB000); // GoldenEye 007, Pokemon Ranger.
+		dsrWlScan(0x02FE0000, 0x02FFB000); // Gen 5. It runs there.
+	} else {
+		dsrWlScan(0x027E0000, 0x027FB000); // Gen 4. The original for VRAM if nds-bootstrap hasn't moved it.
 	}
 }
 
@@ -231,7 +231,6 @@ static void dsrWlPatch(void) {
 #else
 	if (dsrWlScan(0x03000000, 0x0301C000)) return;
 #endif
-	if (dsrWlScan(0x037F8000, 0x0380F000)) return;
 	dsrWlScanRam();
 }
 
