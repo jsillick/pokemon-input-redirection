@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
     Remote input together with the official WPA2 support of nds-bootstrap (DSI_WIFI, the binaries 831D, 7FBD and 6FEF of
-    https://github.com/mikelan98/DSi-Wi-Fi-binaries). This replaces our own Wi-Fi code in core_official.
+    https://github.com/mikelan98/DSi-Wi-Fi-binaries). This replaces our own Wi-Fi code in pokemon-input-redirection.bin.
 
     The binary has its own driver for the Wi-Fi chip and only turns it on while the game uses Nintendo WFC. We turn it on
     soon after the start of the game and keep the connection, and the game gets to use the same one:

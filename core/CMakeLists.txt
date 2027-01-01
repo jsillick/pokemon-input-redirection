@@ -3,7 +3,7 @@
 # ARM7 (DS games). The address can't be changed later.
 #  core_3ds: Behind the ROM cache of nds-bootstrap (retail DS games) in the extra RAM that only the 3DS has.
 #  core_dsi: In normal RAM. Only for the test program.
-# ARM11 (GBA games). Works at any address. See remote_input_arm11.h
+#  pokemon-input-redirection: For nds-bootstrap with its own WPA2 support (DSI_WIFI). The one for the SD card.
 set(WIFI
 	source/wifi/ar6k_boot.c
 	source/wifi/ar6k_htc.c
@@ -17,12 +17,9 @@ set(WIFI
 )
 set(OPTIONS -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fomit-frame-pointer -ffunction-sections -fdata-sections)
 set(ARM7 -mcpu=arm7tdmi -mthumb -mthumb-interwork)
-# Unaligned accesses are not enabled in the AGB_FIRM kernel. ARMv5T is the newest version without instructions that
-# need 8 byte alignment in this mode (ldrd, strd), which the compiler also uses for pairs of 32 bit values.
-set(ARM11 -march=armv5t -marm -mfloat-abi=soft -mtp=soft -mno-unaligned-access -fPIE -fvisibility=hidden -D__ARM11__)
 
 file(MAKE_DIRECTORY "${BIN_DIR}")
-set_property(SOURCE source/arm7/start.s source/arm7/launcher.s source/arm11/start.s PROPERTY COMPILE_OPTIONS -x assembler-with-cpp)
+set_property(SOURCE source/arm7/start.s source/arm7/launcher.s PROPERTY COMPILE_OPTIONS -x assembler-with-cpp)
 
 # Makes bin/<name>.bin from the target of the same name.
 function(add_binary name script)
@@ -52,21 +49,10 @@ foreach(variant "3ds 0x0DFCC000" "dsi 0x02D00000")
 endforeach()
 
 # Uses the Wi-Fi code of nds-bootstrap's DSI_WIFI option instead of our own, see official.c. No firmware file needed.
-add_executable(core_official source/arm7/host.c source/arm7/main.c source/arm7/official.c source/arm7/start.s source/arm7/tmio.c
+add_executable(pokemon-input-redirection source/arm7/host.c source/arm7/main.c source/arm7/official.c source/arm7/start.s source/arm7/tmio.c
 	source/wifi/input_redirection.c source/wifi/net.c)
-target_include_directories(core_official PRIVATE include ../include)
-target_compile_options(core_official PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM7})
-target_compile_definitions(core_official PRIVATE OFFICIAL)
-target_link_options(core_official PRIVATE ${ARM7} -Wl,--defsym=__run_start__=0x0DFCC000)
-add_binary(core_official linker_arm7.ld)
-
-add_executable(remote_arm11 source/arm11/main.c source/arm11/tmio.c source/arm11/start.s ${WIFI})
-target_include_directories(remote_arm11 PRIVATE include ../include)
-target_compile_options(remote_arm11 PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM11})
-target_link_options(remote_arm11 PRIVATE ${ARM11} -pie -Wl,--no-dynamic-linker,-z,notext)
-add_binary(remote_arm11 linker_arm11.ld)
-add_custom_command(TARGET remote_arm11 POST_BUILD
-	COMMAND "${CMAKE_COMMAND}" -DREADELF=${CMAKE_READELF} -DELF=$<TARGET_FILE:remote_arm11>
-		-P "${CMAKE_SOURCE_DIR}/cmake/check_arm11.cmake"
-	VERBATIM
-)
+target_include_directories(pokemon-input-redirection PRIVATE include ../include)
+target_compile_options(pokemon-input-redirection PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM7})
+target_compile_definitions(pokemon-input-redirection PRIVATE OFFICIAL)
+target_link_options(pokemon-input-redirection PRIVATE ${ARM7} -Wl,--defsym=__run_start__=0x0DFCC000)
+add_binary(pokemon-input-redirection linker_arm7.ld)

@@ -8,7 +8,7 @@
 # The programs need devkitARM and the tests the compiler of the PC. CMake can only use one at a time, so this file is
 # used twice: The normal build starts another one for the programs.
 cmake_minimum_required(VERSION 3.20)
-project(ds_remote_input LANGUAGES C)
+project(pokemon_input_redirection LANGUAGES C)
 
 get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(NOT multi_config AND NOT CMAKE_BUILD_TYPE)
@@ -61,7 +61,7 @@ ExternalProject_Add(programs
 	BUILD_ALWAYS TRUE
 	USES_TERMINAL_BUILD TRUE
 	INSTALL_COMMAND ""
-	BUILD_BYPRODUCTS "${BIN_DIR}/core_3ds.bin" "${BIN_DIR}/core_dsi.bin" "${BIN_DIR}/remote_arm11.bin"
+	BUILD_BYPRODUCTS "${BIN_DIR}/core_3ds.bin" "${BIN_DIR}/core_dsi.bin" "${BIN_DIR}/pokemon-input-redirection.bin"
 )
 add_custom_target(test_program
 	COMMAND "${CMAKE_COMMAND}" --build "${PROGRAMS_DIR}" --target test_program

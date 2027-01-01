@@ -6,9 +6,6 @@
 
 extern DsrShared g_shared;
 
-#ifdef __ARM11__
-extern u32 g_ioBase; // See RiHost.
-#endif
 
 // Gives control back to the host until the next frame.
 void coYield(void);

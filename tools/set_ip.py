@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sets the address that DSREMOTE.BIN or GBAREMOTE.BIN asks the router for. Use the one that ftpd shows after turning the
+"""Sets the address that DSREMOTE.BIN asks the router for. Use the one that ftpd shows after turning the
 console off and on. Then games and the 3DS system use the same one. The router may still choose another one.
 0.0.0.0 lets the router choose again."""
 import argparse, ipaddress, sys
@@ -18,7 +18,7 @@ def set_ip(data, ip):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('ip')
-    parser.add_argument('files', nargs='+', help='DSREMOTE.BIN, GBAREMOTE.BIN')
+    parser.add_argument('files', nargs='+', help='DSREMOTE.BIN')
     args = parser.parse_args()
     for path in args.files:
         try:

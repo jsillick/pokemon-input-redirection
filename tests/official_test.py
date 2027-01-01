@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Runs core_official next to the real Wi-Fi binaries of nds-bootstrap in an emulated ARM7 (needs the package unicorn).
+"""Runs pokemon-input-redirection next to the real Wi-Fi binaries of nds-bootstrap in an emulated ARM7 (needs the package unicorn).
 
-official_test.py core_official.elf folder-with-the-binaries
+official_test.py pokemon-input-redirection.elf folder-with-the-binaries
 The game's system and the driver in the binary are replaced, so this tests how we are connected to the binary, not the radio.
 """
 import struct, subprocess, sys
