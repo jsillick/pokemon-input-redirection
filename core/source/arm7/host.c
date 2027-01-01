@@ -213,8 +213,7 @@ static bool patchRadioSwitchIn(const u32 start, const u32 end)
 
 static void patchRadioSwitch(void)
 {
-	if(patchRadioSwitchIn(0x037F8000, 0x0380F000)) return;
-	patchRadioSwitchIn(0x02FE0000, 0x02FFB000);
+	patchRadioSwitchIn(0x037F8000, 0x0380F000);
 }
 
 // After a soft reset the original code is back.
