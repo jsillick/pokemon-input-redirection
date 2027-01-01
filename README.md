@@ -22,9 +22,8 @@ program can use the Wi-Fi chip.
 
 ## Setup for Gen 4
 
-You need a console of the 3DS family and the
-[development branch](https://github.com/jsillick/nds-bootstrap/tree/claude/project-thread-ueb5at) of the nds-bootstrap fork. Its
-`master` can't load this program yet.
+You need a console of the 3DS family and the [nds-bootstrap fork](https://github.com/jsillick/nds-bootstrap), built from its
+`master` branch. The official nds-bootstrap can't load this program.
 
 1. Set up nds-bootstrap's own WPA2 support: copy the `.bin` and `.ini` files from
    [DSi-Wi-Fi-binaries](https://github.com/mikelan98/DSi-Wi-Fi-binaries) to `sd:/_nds/nds-bootstrap/dsiWifi/`, and set
