@@ -37,21 +37,15 @@ function(add_python_test name script)
 endfunction()
 
 # The WiFi code against a simulated chip and router.
-extract(ar6k_sdio.c "${ROOT}/core/source/wifi/ar6k_sdio.c" --all --replace 0x04004C04 "(IO_MAP + 0x04004C04)"
-	--replace "(g_ioBase + " "(IO_MAP + g_ioBase + ")
+extract(ar6k_sdio.c "${ROOT}/core/source/wifi/ar6k_sdio.c" --all --replace 0x04004C04 "(IO_MAP + 0x04004C04)")
 list(APPEND WIFI "${INC}/ar6k_sdio.c")
 if(APPLE)
 	# net.c puts a variable into the section .data, which has another name there. It only matters for the console.
 	set_source_files_properties("${ROOT}/core/source/wifi/net.c" PROPERTIES COMPILE_OPTIONS "-Dsection(x)=unused")
 endif()
 add_test_program(sim sim.c ${WIFI})
-add_test_program(sim_arm11 sim.c ${WIFI})
-target_compile_definitions(sim_arm11 PRIVATE __ARM11__)
-add_dependencies(sim_arm11 sim) # Both use the same extracted file.
-foreach(name sim sim_arm11)
-	sanitize(${name} -fsanitize=address,undefined)
-	add_test(NAME ${name} COMMAND ${name})
-endforeach()
+sanitize(sim -fsanitize=address,undefined)
+add_test(NAME sim COMMAND sim)
 
 # When it connects again and what it does without settings.
 extract(arm7_main.inc "${ROOT}/core/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)")
@@ -59,17 +53,12 @@ add_test_program(arm7_test arm7_test.c "${INC}/arm7_main.inc")
 sanitize(arm7_test -fsanitize=undefined)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
 add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
-add_test_program(arm11_test arm11_test.c)
-target_compile_definitions(arm11_test PRIVATE __ARM11__)
-add_test(NAME reconnect_arm11 COMMAND arm11_test)
-add_test(NAME reconnect_arm11_no_networks COMMAND arm11_test config)
-add_test(NAME reconnect_arm11_no_firmware COMMAND arm11_test fw)
 
 # HOME, POWER and the in-game menu in DSi mode.
 set(HOST_C "${ROOT}/core/source/arm7/host.c")
 extract(host.inc "${HOST_C}" --defines "(?!REG_)[A-Z_]+ *(\\(|BIT\\()")
 extract(host2.inc "${HOST_C}" "static void callCore" "static void checkHomePower" "static void openMenu" "static void lostConnection"
-	"static void updateMenuStatus" "static void connect" "static uint32_t menuFrame")
+	"static void updateMenuStatus" "static void connect" "__attribute__((unused)) static uint32_t menuFrame")
 add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 sanitize(host_test -fsanitize=address,undefined)
 add_test(NAME menu_dsi_mode COMMAND host_test)
@@ -83,7 +72,11 @@ add_test(NAME launcher COMMAND launcher_test)
 
 # The finished files.
 add_python_test(core_header header_test.py "${BIN_DIR}/core_3ds.bin" "${ROOT}/include")
-add_python_test(gbaremote_file gbaremote_test.py "${BIN_DIR}")
+
+# Needs the package unicorn and the binaries of https://github.com/mikelan98/DSi-Wi-Fi-binaries, which we can't include.
+if(DSI_WIFI_BINARIES_DIR)
+	add_python_test(official official_test.py "${PROJECT_BINARY_DIR}/programs/core/pokemon-input-redirection.elf" "${DSI_WIFI_BINARIES_DIR}")
+endif()
 
 # These need the fork of nds-bootstrap.
 set(RETAIL "${NDS_BOOTSTRAP_DIR}/retail")

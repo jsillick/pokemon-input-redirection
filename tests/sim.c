@@ -14,9 +14,6 @@
 #include "wifi/input_redirection.h"
 #include "wifi/net.h"
 
-#ifdef __ARM11__
-u32 g_ioBase;
-#endif
 DsrShared g_shared;
 static DsrTry simTry;
 DsrTry* curTry(void) { return &simTry; }
@@ -26,11 +23,7 @@ void coBlock(const bool block) { simBlocking = block; }
 void coYield(void) { g_shared.frames++; }
 void coWait(void);
 void coPoll(void) { if(++g_polls % 40 == 0) coYield(); }
-#ifdef __ARM11__
-void coWait(void) { coPoll(); }
-#else
 void coWait(void) { g_polls++; const u32 s = wifiGetStatus()->step; if(s == WIFI_STEP_MSG1 || s == WIFI_STEP_MSG3) coPoll(); else coYield(); }
-#endif
 u32 getMs(void) { return g_shared.frames * 67 / 4; }
 void TIMER_sleepMs(const u32 ms) { const u32 s = getMs(); do coYield(); while(getMs() - s < ms); }
 void TIMER_sleepUs(const u32 us) { TIMER_sleepMs(us / 1000); }
@@ -294,16 +287,7 @@ static void wr(u32 a, u8 v)
 	else FAIL("write %X", a);
 }
 bool TMIO_present(void) { return true; }
-#ifdef __ARM11__
-// The chip was reset before this.
-void TMIO_init(void)
-{
-	if(*(vu8*)(IO_MAP + g_ioBase + 0x40180) != 1 || *(vu16*)(IO_MAP + g_ioBase + 0x47014) != 0 || *(vu16*)(IO_MAP + g_ioBase + 0x47028) != 1) FAIL("power");
-	selected = running = stubRan = lzDone = false; bmiSize = bmiOutPos = bmiOutSize = 0; memset(hostInterest, 0, sizeof(hostInterest)); memset(func0, 0, sizeof(func0));
-}
-#else
 void TMIO_init(void) {}
-#endif
 void TMIO_deinit(void) {}
 void TMIO_initPort(TmioPort *const p, const u8 n) { memset(p, 0, sizeof(*p)); p->portNum = n; }
 void TMIO_powerupSequence(TmioPort *const p) { (void)p; coYield(); }
@@ -357,20 +341,10 @@ static void setFirmware(void)
 int main(void)
 {
 	aesInit();
-#ifdef __ARM11__
-	g_ioBase = 0x10100000;
-	mapIo(g_ioBase, 0x50000);
-	*(vu16*)(IO_MAP + g_ioBase + 0x47014) = 1;
-	CHECK(wifiStart() == AR6K_ERR_FW_FILE);
-#else
 	// The register that selects the chip.
 	mapIo(0x4004000, 0x1000);
 	*(vu16*)(IO_MAP + 0x4004C04) = 0x101;
-#endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
-#ifdef __ARM11__
-	setFirmware();
-#endif
 	selected = false; connectOk();          // Chip not selected yet.
 	input(0xFFF & ~0x805u, 0x2000000, 0x800800, false); step(1);
 	CHECK(inputRedirectionGetPressed() == 0x805); CHECK(inputRedirectionGetTouch() == 0);
@@ -385,9 +359,7 @@ int main(void)
 	const u8 dis[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 2}; input(0xFFE, 0x2000000, 0x800800, false); step(1); event(0x1003, dis, 9);
 	coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED); CHECK(inputRedirectionGetPressed() == 0); CHECK(wifiGetIp() == NULL);
 	u32 oldBoots = boots, oldFrames = g_shared.frames; connectOk();
-#ifndef __ARM11__
 	CHECK(boots == oldBoots && g_shared.frames - oldFrames < 150); // Without starting the chip again. The simulated one is slow.
-#endif
 	// The network is gone for a while.
 	event(0x1003, dis, 9); coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED);
 	g_shared.networks[1].ssid[0] = 'h'; CHECK(wifiStart() == WIFI_ERR_NOT_FOUND); g_shared.networks[1].ssid[0] = 'H';
@@ -413,9 +385,7 @@ int main(void)
 	arpAnswers = false; u32 lost = 0, lostRes = 0; while(lostRes == 0 && lost < 2000) { coYield(); lostRes = wifiUpdate(17); lost++; }
 	printf("lost: res %u after %u frames\n", lostRes, lost); CHECK(lostRes == WIFI_ERR_LOST && lost > 60 * 4 && lost < 60 * 12); CHECK(wifiGetIp() == NULL);
 	arpAnswers = true; groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; oldBoots = boots; connectOk(); step(60 * 20);
-#ifndef __ARM11__
 	CHECK(boots == oldBoots);
-#endif
 	groupReplies = 0; memcpy(gtk, "GROUPKEYGROUPKEY", 16); gtkIndex = 1; wifiStop(); CHECK(wifiGetIp() == NULL);
 	// With firmware upload.
 	// The server may still give us another address than the wanted one.
@@ -423,10 +393,6 @@ int main(void)
 	setFirmware(); connectOk(); wifiStop(); CHECK(discovers[0] > 0 && discovers[1] > 0);
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
-#ifdef __ARM11__
-	CHECK(*(vu16*)(IO_MAP + g_ioBase + 0x47014) == 1 && *(vu8*)(IO_MAP + g_ioBase + 0x40180) == 0 && *(vu16*)(IO_MAP + g_ioBase + 0x47028) == 0); // Like before.
-#else
 	CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
-#endif
 	printf("OK\n"); return 0;
 }

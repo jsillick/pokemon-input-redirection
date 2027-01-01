@@ -11,6 +11,9 @@
 #include "platform.h"
 #include "drivers/tmio.h"
 #include "launcher.h"
+#ifdef OFFICIAL
+#include "official.h"
+#endif
 
 #define REG_VCOUNT      (*(vu16*)0x04000006)
 #define REG_TIMER(n)    (*(vu16*)(0x04000100 + (n) * 4))
@@ -22,7 +25,13 @@
 
 #define START_FRAME     (300u) // The game has finished its startup checks by then.
 #define CONNECT_LINES   (200u) // Of 263. The rest is for the game.
+#ifndef OFFICIAL
 #define CONNECT_FRAMES  (900u)
+#define FIRST_FAILURES  (2u)
+#else
+#define CONNECT_FRAMES  (18000u) // 5 minutes. The binary needs longer but the game continues in the meantime.
+#define FIRST_FAILURES  (10u)
+#endif
 #define RECONNECT_TRIES (10u)  // Takes about 7 minutes because the core waits longer after each one.
 #define KEY_LINES       (20u)  // Only used if many packets are waiting.
 #define KEY_LAST_LINE   (165u) // So we never run in the VBlank. The game updates its graphics there.
@@ -110,6 +119,10 @@ static bool g_wantHome, g_wantPower;
 
 static void readRegs(WifiRegs *const out)
 {
+#ifdef OFFICIAL // Somebody else's.
+	memset(out, 0, sizeof(*out));
+	return;
+#endif
 	const Tmio *const regs = getTmioRegs(0);
 	out->portsel = regs->sd_portsel;
 	out->clock   = regs->sd_clk_ctrl;
@@ -362,7 +375,9 @@ static void checkHomePower(const bool inMenu, const u32 menuFrames)
 	{
 		g_homeCount = g_shared.home;
 		if(inMenu)                                       g_wantHome = menuFrames >= MENU_DELAY;
+#ifndef OFFICIAL // Without interrupts there are no threads either, so we couldn't control the menu or close it again.
 		else if(*g_config.valueBits & IGM_ACCESSIBLE)    g_menuFrame = dsrFrame;
+#endif
 		else if(g_homeFrame != 0 && dsrFrame - g_homeFrame <= TWICE_FRAMES) g_wantHome = true;
 		g_homeFrame = dsrFrame;
 	}
@@ -415,7 +430,7 @@ static void updateMenuStatus(void)
 static void connect(void);
 
 // Called by the in-game menu once per frame because there are no interrupts.
-static uint32_t menuFrame(const uint32_t first)
+__attribute__((unused)) static uint32_t menuFrame(const uint32_t first)
 {
 	static u32 frames;
 	if(first)
@@ -471,7 +486,7 @@ static void connect(void)
 	{
 		if(g_shared.failures - g_lostFailures >= RECONNECT_TRIES) g_hostStatus.state = OFF;
 	}
-	else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= 2) g_hostStatus.state = OFF;
+	else if(++g_hostStatus.connectFrames >= CONNECT_FRAMES || g_shared.failures >= FIRST_FAILURES) g_hostStatus.state = OFF;
 }
 
 // Games in DSi mode use the Wi-Fi chip themselves for Nintendo WFC, without the function in ds_remote_wl.h. That fails
@@ -530,6 +545,9 @@ static void newVblank(void)
 	}
 	checkHomePower(false, 0);
 	openMenu();
+#ifdef OFFICIAL
+	updateMenuStatus();
+#endif
 	updateStatus();
 }
 
@@ -580,6 +598,9 @@ bool hostHasNetworks(void)
 
 void hostInit(DsrHostConfig *const config)
 {
+#ifdef OFFICIAL
+	if(!officialPatch()) return;
+#endif
 	g_config = *config;
 	valueBits = config->sdk5 ? isSdk5 : 0;
 	g_game.arm9destination = config->arm9;
@@ -590,5 +611,14 @@ void hostInit(DsrHostConfig *const config)
 
 	config->newVblank = newVblank;
 	config->newKeys   = newKeys;
+#ifndef OFFICIAL
 	config->menu->frame = menuFrame;
+#endif
 }
+
+#ifdef OFFICIAL
+const u8* officialMac(void)
+{
+	return dsrMac;
+}
+#endif

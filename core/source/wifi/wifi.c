@@ -300,13 +300,8 @@ static u32 startAll(void)
 	g_status.step = WIFI_STEP_POWER;
 	TRY(AR6K_powerOn());
 	TRY(AR6K_sdioInit());
-#ifdef __ARM11__
-	TRY(AR6K_sdioEnableFunc1());
-	TRY(AR6K_sdioSetupBus());
-#else
 	TRY(AR6K_sdioSetupBus());
 	TRY(AR6K_sdioEnableFunc1());
-#endif
 
 	g_status.step = WIFI_STEP_FIRMWARE;
 	Ar6kBootInfo info;
@@ -373,7 +368,6 @@ u32 wifiUpdate(const u32 ms)
 		res = g_sendError;
 		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
 	}
-#ifndef __ARM11__ // It waits too long before the next try. Nobody would empty the mailbox of the chip.
 	if(res == WIFI_ERR_DISCONNECTED || res == WIFI_ERR_LOST)
 	{
 		g_running   = false;
@@ -381,7 +375,6 @@ u32 wifiUpdate(const u32 ms)
 		inputRedirectionReset();
 		return res;
 	}
-#endif
 	if(res != 0) turnOff(); // Don't wait for a broken connection.
 
 	return res;

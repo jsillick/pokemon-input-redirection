@@ -191,8 +191,10 @@ static void coMain(void)
 	u32 variant = 0;
 	bool worked = false;
 	// After losing the connection. The game gets slower during each try, so wait longer each time.
+#ifndef OFFICIAL
 	static const u8 retrySeconds[5] = {0, 5, 15, 30, 60};
 	u32 retries = 0;
+#endif
 	if(!isConfigured()) g_shared.error = DSR_ERR_NO_CONFIG;
 
 	while(true)
@@ -208,7 +210,9 @@ static void coMain(void)
 		g_shared.numTries++;
 		memset(curTry(), 0, sizeof(DsrTry));
 		curTry()->variant = variant;
+#ifndef OFFICIAL
 		bool broken = false;
+#endif
 		u32 res = wifiStart();
 		if(res == 0)
 		{
@@ -227,9 +231,11 @@ static void coMain(void)
 				res = wifiUpdate(now - last);
 				last = now;
 			}
+#ifndef OFFICIAL
 			if(last - connected >= STABLE_MS) retries = 0;
 			// The chip doesn't answer anymore. Most likely a soft reset: The game has set up the hardware again.
 			broken = res != WIFI_ERR_DISCONNECTED && res != WIFI_ERR_LOST;
+#endif
 		}
 
 		coBlock(false);
@@ -248,6 +254,9 @@ static void coMain(void)
 		}
 		g_shared.failures++;
 
+#ifdef OFFICIAL // The game isn't disturbed by this, and the thread in official.c waits between its tries.
+		const u32 delay = 1000;
+#else
 		u32 delay = RETRY_MS;
 		if(broken) delay = RESTART_MS; // Don't use the hardware before the game has finished its startup. Not counted.
 		else if(worked)
@@ -255,6 +264,7 @@ static void coMain(void)
 			delay = retrySeconds[retries] * 1000u;
 			if(retries < sizeof(retrySeconds) - 1) retries++;
 		}
+#endif
 		const u32 failed = getMs();
 		while(getMs() - failed < delay && g_shared.stop == 0) coYield();
 	}
