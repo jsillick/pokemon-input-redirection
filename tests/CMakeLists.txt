@@ -60,6 +60,8 @@ add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/h
 if(DSI_WIFI_BINARIES_DIR)
 	add_test(NAME official COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/official_test.py"
 		"${PROJECT_BINARY_DIR}/programs/core/pokemon-input-redirection.elf" "${DSI_WIFI_BINARIES_DIR}")
+	# It uses arm-none-eabi-nm and -objcopy.
+	set_property(TEST official PROPERTY ENVIRONMENT "PATH=${DEVKITPRO}/devkitARM/bin:$ENV{PATH}")
 endif()
 
 get_property(names DIRECTORY PROPERTY TESTS)
