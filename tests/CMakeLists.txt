@@ -58,7 +58,7 @@ add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
 set(HOST_C "${ROOT}/core/source/arm7/host.c")
 extract(host.inc "${HOST_C}" --defines "(?!REG_)[A-Z_]+ *(\\(|BIT\\()")
 extract(host2.inc "${HOST_C}" "static void callCore" "static void checkHomePower" "static void openMenu" "static void lostConnection"
-	"static void updateMenuStatus" "static void connect" "static uint32_t menuFrame")
+	"static void updateMenuStatus" "static void connect" "__attribute__((unused)) static uint32_t menuFrame")
 add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 sanitize(host_test -fsanitize=address,undefined)
 add_test(NAME menu_dsi_mode COMMAND host_test)
