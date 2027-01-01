@@ -85,6 +85,11 @@ add_test(NAME launcher COMMAND launcher_test)
 add_python_test(core_header header_test.py "${BIN_DIR}/core_3ds.bin" "${ROOT}/include")
 add_python_test(gbaremote_file gbaremote_test.py "${BIN_DIR}")
 
+# Needs the package unicorn and the binaries of https://github.com/mikelan98/DSi-Wi-Fi-binaries, which we can't include.
+if(DSI_WIFI_BINARIES_DIR)
+	add_python_test(official official_test.py "$<TARGET_FILE:core_official>" "${DSI_WIFI_BINARIES_DIR}")
+endif()
+
 # These need the fork of nds-bootstrap.
 set(RETAIL "${NDS_BOOTSTRAP_DIR}/retail")
 set(HOST_H "${RETAIL}/cardenginei/arm7/include/ds_remote_host.h")

@@ -51,6 +51,12 @@ With the Luma3DS fork, remote input in DS games follows the InputRedirection set
 
 nds-bootstrap can't see this setting. If it's off, Luma3DS creates the file `DSREMOTE.OFF` in the root of the SD card and nds-bootstrap then doesn't load `DSREMOTE.BIN`. Luma3DS deletes the file again at the next start with the setting on. With another version of Luma3DS, remote input is always on in nds-bootstrap if `DSREMOTE.BIN` is there. If you go back to such a version, delete `DSREMOTE.OFF` yourself.
 
+### Together with Nintendo WFC in Pokémon Gen 4
+
+`ds-remote-input.bin` (`build/bin/core_official.bin`) is another version for Pokémon Diamond, Pearl, Platinum, HeartGold and SoulSilver from the SD card in DSi mode. It uses nds-bootstrap's official WPA2 support (`DSI_WIFI`, with the files from [mikelan98/DSi-Wi-Fi-binaries](https://github.com/mikelan98/DSi-Wi-Fi-binaries)) instead of our own Wi-Fi code, and shares the connection with the game. So remote input works all the time, also while the game is online. Local wireless still finds nobody. It contains no firmware.
+
+Copy it to `/_nds` and set `remote_input = 1` and `modern_wifi = 1` in `/_nds/wifi_options.ini`. It needs the nds-bootstrap fork that loads it. HOME must be pressed twice, and the in-game menu shows the address but can't be used with the remote. **Not tested on a console yet.**
+
 ### DS cartridges
 
 Luma3DS can load the same `DSREMOTE.BIN` for DS games that are started from the HOME Menu, without nds-bootstrap. This is new and has only been tested with a few Pokémon cartridges: Diamond, HeartGold and the ones with DSi features below. Buttons, touch, saving, HOME and the game's own reset work in Diamond. After closing and opening the console it connects again by itself, with a short glitch in the picture. Longer sessions have not been tested. The limits above apply here too, with these differences:

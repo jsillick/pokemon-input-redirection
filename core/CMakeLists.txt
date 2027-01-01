@@ -51,6 +51,15 @@ foreach(variant "3ds 0x0DFCC000" "dsi 0x02D00000")
 	add_binary(core_${name} linker_arm7.ld)
 endforeach()
 
+# Uses the Wi-Fi code of nds-bootstrap's DSI_WIFI option instead of our own, see official.c. No firmware file needed.
+add_executable(core_official source/arm7/host.c source/arm7/main.c source/arm7/official.c source/arm7/start.s source/arm7/tmio.c
+	source/wifi/input_redirection.c source/wifi/net.c)
+target_include_directories(core_official PRIVATE include ../include)
+target_compile_options(core_official PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM7})
+target_compile_definitions(core_official PRIVATE OFFICIAL)
+target_link_options(core_official PRIVATE ${ARM7} -Wl,--defsym=__run_start__=0x0DFCC000)
+add_binary(core_official linker_arm7.ld)
+
 add_executable(remote_arm11 source/arm11/main.c source/arm11/tmio.c source/arm11/start.s ${WIFI})
 target_include_directories(remote_arm11 PRIVATE include ../include)
 target_compile_options(remote_arm11 PRIVATE "$<$<COMPILE_LANGUAGE:C>:${OPTIONS}>" ${ARM11})
