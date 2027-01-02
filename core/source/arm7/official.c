@@ -8,6 +8,7 @@
      - A thread of ours in the game's system connects with the binary's functions and sends our packets.
      - The binary calls our functions instead of the ones of its driver. If the game wants to connect to the network that
        we already use, it is told that this has worked. If it disconnects, nothing happens.
+     - If it asks the network for an address, we answer with ours. So the console keeps one address everywhere.
      - We see every received packet first. Remote input is for us, and everything else goes to the game, too.
     The rest of this program runs in interrupts like always and only exchanges packets with the thread.
 
@@ -25,6 +26,7 @@
 #define LINK_TIMEOUT_MS  (90000u)
 #define IP_TIMEOUT_MS    (20000u)
 #define ETH_HEADER       (14u)
+#define SNAP_HEADER      (22u)
 #define ETH_TYPE_IPV4    (0x0800u)
 #define ETH_TYPE_ARP     (0x0806u)
 #define DHCP_CLIENT_PORT (68u)
@@ -34,7 +36,7 @@
 #define FRAME_SIZE       (1024u) // Bigger than all packets for us, and than NET_MAX_PACKET with the header.
 #define THREAD_PRIORITY  (14u)   // Behind everything that the game does on the ARM7, but before its idle loop.
 #define POLL_MS          (4u)
-#define RESET_MS         (4000u) // After a soft reset the game first needs the time for itself.
+#define START_FRAMES     (240u)  // After each start the game first needs the time for itself.
 #define RETRY_MS         (5000u)
 
 #define PTR(a)           ((void*)(a))
@@ -56,7 +58,6 @@
 #define B_SLOTS          (0x02625E70u) // Saved networks, 0x28 bytes each.
 #define B_IN_GAME        (0x026293E8u) // Not 0: The game gets to know when the connection is lost.
 #define B_LINK           (0x02629524u) // u16. 4 = connected
-#define B_BSSID          (0x02629540u)
 #define LINK_UP          (4u)
 
 typedef struct
@@ -107,6 +108,10 @@ alignas(8) static u32 g_threadStack[0x1000 / 4];
 
 static ReceiveFunc volatile g_gameReceive;
 static volatile bool g_go;       // The game has finished its startup.
+static volatile bool g_created;  // The thread is waiting for its start.
+static u32 g_bootFrames;
+static volatile bool g_hasAnswer; // For the game, in g_answer. Our thread delivers it, after the game's thread is done sending.
+alignas(4) static u8 g_answer[ETH_HEADER + NET_DHCP_ANSWER];
 static volatile bool g_linked;
 static volatile u32 g_linkCount; // Connections that we have to ask for a new address in.
 static u32 g_slot;
@@ -162,16 +167,40 @@ static u32 getBe16(const u8 *const data)
 
 // ---- Called by the binary in threads of the game ----
 
+// Returns the size of the payload, 0 for everything that isn't for us. The chip gives us packets with a length and a SNAP
+// header. The game's own function (0x02600990) also takes them with the type in that place, so we do the same.
+static u32 getPayload(const u8 *const frame, const u32 size, const u8 **const payload, u32 *const type)
+{
+	static const u8 snap[6] = {0xAA, 0xAA, 3, 0, 0, 0};
+	if(size < ETH_HEADER) return 0;
+
+	const u32 length = getBe16(&frame[12]);
+	if(length >= 0x600)
+	{
+		*type    = length;
+		*payload = &frame[ETH_HEADER];
+		return size - ETH_HEADER;
+	}
+	if(size < SNAP_HEADER || length < 8 || memcmp(&frame[ETH_HEADER], snap, sizeof(snap)) != 0) return 0;
+
+	*type    = getBe16(&frame[20]);
+	*payload = &frame[SNAP_HEADER];
+	const u32 max = size - SNAP_HEADER;
+	return (length - 8 < max ? length - 8 : max);
+}
+
 static void receive(const u8 *const frame, const u32 size, const s32 signal)
 {
 	bool gameToo = true;
-	if(size >= ETH_HEADER + 20)
+	u32 type = 0;
+	const u8 *ip = NULL;
+	const u32 ipSize = getPayload(frame, size, &ip, &type);
+	g_officialStatus.frames++;
+	if(ipSize >= 20)
 	{
-		const u32 type = getBe16(&frame[12]);
-		const u8 *const ip = &frame[ETH_HEADER];
 		const u32 headerSize = (ip[0] & 0xFu) * 4;
 		bool mine = type == ETH_TYPE_ARP;
-		if(type == ETH_TYPE_IPV4 && ip[9] == 17 && size >= ETH_HEADER + headerSize + 8) // UDP.
+		if(type == ETH_TYPE_IPV4 && ip[9] == 17 && ipSize >= headerSize + 8) // UDP.
 		{
 			const u32 port = getBe16(&ip[headerSize + 2]);
 			if(port == INPUT_REDIRECTION_PORT)
@@ -183,8 +212,12 @@ static void receive(const u8 *const frame, const u32 size, const s32 signal)
 		}
 		if(mine)
 		{
-			if(ringPut(&g_rx, frame, frame + ETH_HEADER, size - ETH_HEADER)) g_officialStatus.received++;
-			else                                                             g_officialStatus.dropped++;
+			u8 header[ETH_HEADER];
+			memcpy(header, frame, 12);
+			header[12] = type>>8;
+			header[13] = type;
+			if(ringPut(&g_rx, header, ip, ipSize)) g_officialStatus.received++;
+			else                                   g_officialStatus.dropped++;
 		}
 	}
 
@@ -240,19 +273,13 @@ static s32 gameScan(Ap *const list, const u32 max)
 	if(isLinked())
 	{
 		// Scanning would interrupt the connection, and the game only needs the network that we use.
-		const u8 *const bssid = (const u8*)PTR(B_BSSID);
-		for(s32 i = 0; i < g_numAps; i++)
+		const Slot *const slot = (const Slot*)PTR(B_SLOTS + g_slot * sizeof(Slot));
+		const u32 ssidSize = slot->ssidSize;
+		for(s32 i = 0; i < g_numAps && ssidSize <= 32; i++) // Not found if it's hidden.
 		{
-			if(memcmp(g_aps[i].bssid, bssid, 6) != 0) continue;
+			if(g_aps[i].ssidSize != ssidSize || memcmp(g_aps[i].ssid, slot->ssid, ssidSize) != 0) continue;
 
-			const Slot *const slot = (const Slot*)PTR(B_SLOTS + g_slot * sizeof(Slot));
 			list[0] = g_aps[i];
-			if(slot->ssidSize <= 32) // A hidden network has no name in the list.
-			{
-				memset(list[0].ssid, 0, 32);
-				memcpy(list[0].ssid, slot->ssid, slot->ssidSize);
-				list[0].ssidSize = slot->ssidSize;
-			}
 			num = 1;
 			break;
 		}
@@ -328,6 +355,20 @@ static u32 sendFrame(const u8 *const frame, const u32 size)
 static u32 gameSend(const u8 *const frame, const u32 size)
 {
 	g_officialStatus.fromGame++;
+	if(size > ETH_HEADER && getBe16(&frame[12]) == ETH_TYPE_IPV4 && g_running && g_runningLink == g_linkCount)
+	{
+		g_hasAnswer = false;
+		const s32 answer = netAnswerDhcp(&frame[ETH_HEADER], size - ETH_HEADER, &g_answer[ETH_HEADER], &g_answer[6]);
+		if(answer > 0)
+		{
+			memset(g_answer, 0xFF, 6);
+			g_answer[12] = ETH_TYPE_IPV4>>8;
+			g_answer[13] = ETH_TYPE_IPV4 & 0xFFu;
+			g_officialStatus.gameDhcp++;
+			g_hasAnswer = true;
+		}
+		if(answer >= 0) return 1;
+	}
 	return sendFrame(frame, size);
 }
 
@@ -339,22 +380,27 @@ static bool stayConnected(void)
 	if(isLinked()) return true;
 
 	// The game may be connecting at the moment. Then it's done when we get the lock.
+	g_officialStatus.phase = PHASE_LOCK;
 	lock();
 	if(!isLinked())
 	{
 		g_linked = false;
 		g_officialStatus.tries++;
+		g_officialStatus.phase = PHASE_OPEN;
 		if(openChip() == 0)
 		{
 			g_officialStatus.openErrors++;
+			g_officialStatus.phase = PHASE_STOP;
 			CALL(void (*)(void), B_STOP)(); // Start over.
 		}
 		else
 		{
+			g_officialStatus.phase = PHASE_SCAN;
 			const s32 num = scan();
 			g_officialStatus.networks = num;
 			for(u32 i = 0; i < NUM_SLOTS && num >= 0; i++) // Returns immediately for empty slots.
 			{
+				g_officialStatus.phase = PHASE_SLOT_0 + i;
 				if(CALL(u32 (*)(u32, void*), B_CONNECT)(i, NULL) == 0) continue;
 				setLinked(i, 1);
 				break;
@@ -368,6 +414,7 @@ static bool stayConnected(void)
 
 static void sendAll(void)
 {
+	g_officialStatus.phase = PHASE_SEND;
 	while(g_tx.out != g_tx.in)
 	{
 		const u32 i = g_tx.out % RING_SIZE;
@@ -382,6 +429,12 @@ static void threadStep(void)
 	u32 ms = POLL_MS;
 	if(g_go)
 	{
+		if(g_hasAnswer)
+		{
+			g_hasAnswer = false;
+			const ReceiveFunc game = g_gameReceive;
+			if(game != NULL) game(g_answer, sizeof(g_answer), 40);
+		}
 		if(stayConnected()) sendAll();
 		else
 		{
@@ -389,13 +442,15 @@ static void threadStep(void)
 			ms = RETRY_MS;
 		}
 	}
-	g_officialStatus.link = linkState();
+	g_officialStatus.link  = linkState();
+	g_officialStatus.phase = PHASE_SLEEP;
+	g_officialStatus.steps++;
 	g_os.sleep(ms);
 }
 
 __attribute__((target("arm"), noreturn)) static void threadMain(void *const arg)
 {
-	if(arg != NULL) g_os.sleep(RESET_MS);
+	(void)arg;
 	while(true) threadStep();
 }
 
@@ -405,14 +460,24 @@ static void boot(void)
 {
 	g_linked = false;
 	g_gameReceive = NULL;
+	g_hasAnswer = false;
 	g_tx.out = g_tx.in;
 	g_os.initMutex(&g_mutex);
 	CALL(void (*)(void), B_INIT)();
 
 	memset(&g_threadData, 0, sizeof(g_threadData));
-	void *const again = (void*)(g_officialStatus.boots++);
-	g_os.createThread(&g_threadData, threadMain, again, (u8*)g_threadStack + sizeof(g_threadStack), sizeof(g_threadStack),
+	g_officialStatus.boots++;
+	g_os.createThread(&g_threadData, threadMain, NULL, (u8*)g_threadStack + sizeof(g_threadStack), sizeof(g_threadStack),
 	                  THREAD_PRIORITY);
+	// Not started here: The game hasn't set up its alarms yet, so the first sleep would never end.
+	g_bootFrames = 0;
+	g_created    = true;
+}
+
+void officialVblank(void)
+{
+	if(!g_created || ++g_bootFrames < START_FRAMES) return;
+	g_created = false;
 	g_os.wakeThread(&g_threadData);
 }
 

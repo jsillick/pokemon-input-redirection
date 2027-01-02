@@ -13,7 +13,7 @@ Remote input stays on the entire time, also while the game is online.
 
 | Games | Started with | Online at the same time | Status |
 |---|---|---|---|
-| Gen 4: Diamond, Pearl, Platinum, HeartGold, SoulSilver | nds-bootstrap (`.nds` files) | Nintendo WFC over WPA2 | Not tested on a console yet |
+| Gen 4: Diamond, Pearl, Platinum, HeartGold, SoulSilver | nds-bootstrap (`.nds` files) | Nintendo WFC over WPA2 | Works in Platinum on a New 2DS XL: buttons, touch screen, the GTS and entering the Union Room. The other games are untested. |
 | Gen 5: Black, White, Black 2, White 2 | nds-bootstrap (`.nds` files) | Nintendo WFC | Planned |
 | Gen 3: Ruby, Sapphire, Emerald, FireRed, LeafGreen | Luma3DS or open_agb_firm | Trades, battles and the Union Room with another console | In [pokemon-gen3-3ds-link](https://github.com/jsillick/pokemon-gen3-3ds-link#remote-input) |
 
@@ -39,8 +39,13 @@ You need a console of the 3DS family and the [nds-bootstrap fork](https://github
 
 4. Start the game, open nds-bootstrap's in-game menu and enter the address it shows in your app.
 
+The address can differ from the one that other games or ftpd show, because the 3DS system remembers one and always asks the
+router for it. To ask for the same one in games, turn the console off and on, look at the address in ftpd and put only that into
+`sd:/_nds/wifi_address.txt`, for example `192.168.1.206`. The router may still choose another one.
+
 Good to know:
 
+- The game gets the same address as remote input when it goes online, so the address in your app stays valid.
 - **HOME** must be pressed twice on the remote. It goes to the HOME Menu, and **POWER** closes the game. Progress that isn't
   saved is lost.
 - The remote can't control nds-bootstrap's in-game menu.

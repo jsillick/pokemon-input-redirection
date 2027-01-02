@@ -55,6 +55,12 @@ void netHandle(const u8 src[6], const u16 type, const u8 *const data, const u32 
 // Must be called regularly with the passed time.
 void netTick(const u32 ms);
 
+// Answers a DHCP request of the game itself (IPv4 packet), so that it gets the same address as we have. Returns the size of
+// the answer in out (also an IPv4 packet, from srcMac), 0 if the request needs none, and -1 if the packet is something else or
+// we don't have an address. Only in the last case it belongs to the network.
+#define NET_DHCP_ANSWER (328u)
+s32 netAnswerDhcp(const u8 *const data, const u32 size, u8 out[NET_DHCP_ANSWER], u8 srcMac[6]);
+
 // True if the network doesn't answer anymore. Connect again.
 bool netIsLost(void);
 

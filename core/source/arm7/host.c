@@ -386,6 +386,7 @@ static void newVblank(void)
 	g_config.vblank();
 
 	dsrFrame++;
+	officialVblank();
 	dsrKeysVBlank();
 	dsrWlVBlank();
 	switch(g_hostStatus.state)

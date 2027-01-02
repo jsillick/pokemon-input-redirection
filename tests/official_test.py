@@ -23,6 +23,9 @@ def csum(data):
 	while s >> 16: s = (s & 0xFFFF) + (s >> 16)
 	return ~s & 0xFFFF
 
+def snap(frame): # The format that the chip gives us, with some padding.
+	return frame[:12] + struct.pack('>H', len(frame) - 14 + 8) + b'\xaa\xaa\x03\0\0\0' + frame[12:] + bytes(5)
+
 def udp(src, dst, sport, dport, data, mac=MAC):
 	u = struct.pack('>4H', sport, dport, 8 + len(data), 0) + data
 	h = struct.pack('>BBHHHBBH', 0x45, 0, 20 + len(u), 1, 0, 64, 17, 0) + src + dst
@@ -81,8 +84,8 @@ class Machine:
 		elif name == 'SCAN':
 			if 'scan' in self.fail: res = 0xFFFFFFFF
 			else:
-				for i, mac in enumerate((PEER, AP)):
-					uc.mem_write(arg[0] + i * 0x30, mac + bytes([1, 0, 9, 0, 0, 0, 0, 0, 3, 0]) + bytes(32))
+				for i, (mac, name) in enumerate(((PEER, b'xyz'), (AP, b'abc'))):
+					uc.mem_write(arg[0] + i * 0x30, mac + bytes([1, 0, 9, 0, 0, 0, 0, 0, 3, 3]) + name + bytes(29))
 				res = 2
 		elif name == 'CONNECT':
 			res = int(arg[0] == 1 and 'connect' not in self.fail)
@@ -103,7 +106,6 @@ class Machine:
 
 	def link(self, up):
 		self.uc.mem_write(0x02629524, struct.pack('<H', 4 if up else 3))
-		if up: self.uc.mem_write(0x02629540, AP)
 
 	def start(self, pc, until, *args, sp=0x0DFC0000):
 		uc = self.uc
@@ -136,7 +138,8 @@ class Machine:
 		self.saved = {r: uc.reg_read(r) for r in keep}
 		uc.emu_stop()
 		return self.calls[-1][1]
-	def receive(self, frame):
+	def receive(self, frame, ethernet=False):
+		if not ethernet: frame = snap(frame)
 		self.uc.mem_write(0x02710000, frame)
 		self.start(self.r32(0x026293F4), STOP, 0x02710000, len(frame), 40)
 	def names(self):
@@ -149,10 +152,29 @@ def dhcp(m): # Answers what was sent.
 		if frame[12:14] != b'\x08\0' or frame[36:38] != b'\0\x43': continue
 		kind = frame[42 + 240 + 2]
 		body = b'\x02\x01\x06\0' + frame[46:50] + bytes(8) + IP + bytes(8) + MAC + bytes(202) + b'\x63\x82\x53\x63'
-		body += bytes([53, 1, {1: 2, 3: 5}[kind], 54, 4, 10, 0, 0, 1, 51, 4, 0, 0, 14, 16, 255])
+		body += bytes([53, 1, {1: 2, 3: 5}[kind], 54, 4, 10, 0, 0, 1, 51, 4, 0, 0, 14, 16, 1, 4, 255, 0, 0, 0, 3, 4, 10, 0, 0, 2, 6, 8, 1, 1, 1, 1, 8, 8, 8, 8, 255])
 		m.sent.clear()
 		m.receive(udp(bytes([10, 0, 0, 1]), b'\xff' * 4, 67, 68, body, b'\xff' * 6))
 		return
+
+def game_dhcp(kind, options=b'', client=bytes(4)): # What the game sends.
+	body = b'\x01\x01\x06\0\x12\x34\x56\x78' + bytes(4) + client + bytes(12) + MAC + bytes(202) + b'\x63\x82\x53\x63'
+	frame = udp(client, b'\xff' * 4, 68, 67, body + bytes([53, 1, kind]) + options + b'\xff', b'\xff' * 6)
+	return frame[:6] + MAC + frame[12:]
+
+def ask(m, frame): # Returns what the game gets from us.
+	m.uc.mem_write(0x02628DDC, frame)
+	m.names()
+	assert m.site(0x02602C00, 0x02628DDC, len(frame)) == 1 and m.names() == []
+	m.thread()
+	got = [c for c in m.calls if c[0] == 'game']
+	if not got: return None
+	answer = bytes(m.uc.mem_read(got[0][1], got[0][2]))
+	assert answer[:14] == b'\xff' * 6 + PEER + b'\x08\0' and answer[34:38] == b'\0\x43\0\x44' and answer[46:50] == b'\x12\x34\x56\x78'
+	assert csum(answer[14:34]) == 0 and csum(answer[26:34] + b'\0\x11' + answer[38:40] + answer[34:]) == 0
+	options, i = {}, 42 + 240
+	while answer[i] != 255: options[answer[i]] = answer[i + 2:i + 2 + answer[i + 1]]; i += 2 + answer[i + 1]
+	return answer[58:62], options
 
 def frames(m, num):
 	for _ in range(num):
@@ -174,7 +196,11 @@ def test(elf, path):
 	# The game starts. Nothing happens before the game has finished its startup.
 	m.site(0x0260021C)
 	assert m.calls[2][0] == 'thread' and m.calls[2][5 - 1] == m.sym['g_threadStack'] + 0x1000, m.calls
-	assert m.names() == ['mutex', 'INIT', 'thread', 'wake']
+	assert m.names() == ['mutex', 'INIT', 'thread']
+	for i in range(239): m.call('officialVblank')
+	assert m.names() == []
+	for i in range(3): m.call('officialVblank')
+	assert m.names() == ['wake']
 	assert m.thread(0) == 4 and m.thread() == 4 and m.names() == []
 
 	# Connect. The first tries fail.
@@ -191,8 +217,9 @@ def test(elf, path):
 	pad = udp(PEER[:4], IP, 1234, 4950, struct.pack('<5I', 0xFFE, 0x02000000, 0x7FF7FF, 0x80800081, 0))
 	frames(m, 1)
 	m.receive(pad); frames(m, 1)
+	m.receive(pad, True); frames(m, 1); m.receive(snap(pad)[:21], True); m.receive(pad[:13], True)
 	packets = m.call('inputRedirectionGetPackets')
-	assert packets == 1 and m.call('inputRedirectionGetPressed') == 1
+	assert packets == 2 and m.call('inputRedirectionGetPressed') == 1
 
 	# The game goes online in the same connection.
 	m.names()
@@ -213,27 +240,37 @@ def test(elf, path):
 	assert m.site(0x02602C00, 0x02628DDC, 100) == 1 and m.site(0x02602F80, 0x02628DDC, 42) == 1
 	assert m.sent == [bytes(range(100)), bytes(range(42))] and m.names() == ['SEND', 'SEND']
 	m.sent.clear()
+	# The game asks for an address and gets ours. The router doesn't notice anything.
+	lease = {54: bytes([10, 0, 0, 1]), 51: b'\0\x01\x51\x80', 1: bytes([255, 0, 0, 0]), 3: bytes([10, 0, 0, 2]), 6: bytes([1] * 4 + [8] * 4)}
+	assert ask(m, game_dhcp(1)) == (IP, {53: b'\x02', **lease})
+	assert ask(m, game_dhcp(3, b'\x32\x04' + IP)) == (IP, {53: b'\x05', **lease}) == ask(m, game_dhcp(3, client=IP))
+	assert ask(m, game_dhcp(3, b'\x32\x04' + bytes([10, 0, 0, 8]))) == (bytes(4), {53: b'\x06', 54: lease[54]})
+	assert ask(m, game_dhcp(7, client=IP)) is None and ask(m, game_dhcp(1)[:200]) is None # It gives it back. Broken.
+	m.names(); assert m.sent == []
 	# Everything but remote input goes to the game, which keeps working meanwhile.
 	tcp = bytearray(pad); tcp[23] = 6
-	m.receive(bytes(tcp)); assert m.calls == [('game', 0x02710000, len(tcp), 40, m.calls[0][4])]; m.calls.clear()
+	m.receive(bytes(tcp)); assert m.calls == [('game', 0x02710000, len(snap(tcp)), 40, m.calls[0][4])]; m.calls.clear()
 	m.receive(pad); assert m.names() == []
 	arp = b'\xff' * 6 + PEER + bytes.fromhex('08060001080006040001') + PEER + bytes([10, 0, 0, 9]) + bytes(6) + IP
 	m.receive(arp); assert m.names() == ['game']
 	frames(m, 2)
-	assert m.call('inputRedirectionGetPackets') == 2
+	assert m.call('inputRedirectionGetPackets') == 3
 	assert [f[20:22] for f in m.sent if f[12:14] == b'\x08\x06' and f[:6] == PEER] == [b'\0\x02'] # Our answer.
 
 	# It leaves. We stay.
 	m.names()
 	m.site(0x02601C04); m.site(0x02601C54, 1); m.site(0x02601C5C, 0)
 	assert m.r32(0x026293E8) == 0 and m.names() == []
-	m.receive(pad); frames(m, 1); assert m.call('inputRedirectionGetPackets') == 3
+	m.receive(pad); frames(m, 1); assert m.call('inputRedirectionGetPackets') == 4
 	m.names()
 
 	# Another network of the game. We follow and ask for an address there.
 	m.w32(sp, 0x0270000C)
 	assert m.site(0x026027CC, 0, lst, 1, 0x02700008, sp=sp) == 1 and m.names() == ['DISCONNECT', 'JOIN']
 	assert m.r32(0x02700008) & 0xFFFF == 5
+	m.uc.mem_write(0x02628DDC, game_dhcp(1)); m.sent.clear() # We have no address there yet.
+	assert m.site(0x02602C00, 0x02628DDC, len(game_dhcp(1))) == 1 and m.names() == ['SEND']
+	m.sent.clear()
 	frames(m, 90); m.call('wifiGetIp'); assert m.uc.reg_read(UC_ARM_REG_R0)
 	m.site(0x02601C04)
 
@@ -244,9 +281,9 @@ def test(elf, path):
 
 	# A soft reset.
 	m.link(False); m.names(); m.site(0x0260021C)
-	again = next(c for c in m.calls if c[0] == 'thread')[3]
-	assert again == 1 and m.names() == ['mutex', 'INIT', 'thread', 'wake']
-	assert m.thread(again) == 4000 and m.thread() == 4
+	assert m.names() == ['mutex', 'INIT', 'thread']
+	for i in range(240): m.call('officialVblank')
+	assert m.names() == ['wake'] and m.thread(0) == 4
 	frames(m, 90); m.receive(pad); frames(m, 1); assert m.call('inputRedirectionGetPressed') == 1
 	print(path.stem, 'OK')
 
