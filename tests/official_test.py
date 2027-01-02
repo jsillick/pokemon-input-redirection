@@ -174,13 +174,18 @@ def test(elf, path):
 	# The game starts. Nothing happens before the game has finished its startup.
 	m.site(0x0260021C)
 	assert m.calls[2][0] == 'thread' and m.calls[2][5 - 1] == m.sym['g_threadStack'] + 0x1000, m.calls
-	assert m.names() == ['mutex', 'INIT', 'thread', 'wake']
+	assert m.names() == ['mutex', 'INIT', 'thread']
+	for i in range(239): m.call('officialVblank')
+	assert m.names() == []
+	for i in range(3): m.call('officialVblank')
+	assert m.names() == ['wake']
 	assert m.thread(0) == 4 and m.thread() == 4 and m.names() == []
 
 	# Connect. The first tries fail.
 	for i in range(3): m.w32(shared + 64 + i * 68 + 64, 4) # ssidSize
 	m.call('run', 64); m.call('run', 64)
 	m.fail = {'open'}; assert m.thread() == 5000 and m.names() == ['OPEN', 'CHIP_STOP']
+	s = m.call('officialSummary'); assert (s & 0xFF, s >> 8 & 15, s >> 16 & 15, s >> 20 & 15, s >> 31) == (3, 1, 1, 1, 1), hex(s)
 	m.fail = {'connect'}; assert m.thread() == 5000 and m.names() == ['OPEN', 'SET_RX', 'SCAN', 'CONNECT', 'CONNECT', 'CONNECT']
 	m.fail = set(); assert m.thread() == 4 and m.names() == ['OPEN', 'SET_RX', 'SCAN', 'CONNECT', 'CONNECT']
 	frames(m, 10)
@@ -244,9 +249,9 @@ def test(elf, path):
 
 	# A soft reset.
 	m.link(False); m.names(); m.site(0x0260021C)
-	again = next(c for c in m.calls if c[0] == 'thread')[3]
-	assert again == 1 and m.names() == ['mutex', 'INIT', 'thread', 'wake']
-	assert m.thread(again) == 4000 and m.thread() == 4
+	assert m.names() == ['mutex', 'INIT', 'thread']
+	for i in range(240): m.call('officialVblank')
+	assert m.names() == ['wake'] and m.thread(0) == 4
 	frames(m, 90); m.receive(pad); frames(m, 1); assert m.call('inputRedirectionGetPressed') == 1
 	print(path.stem, 'OK')
 

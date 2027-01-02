@@ -34,7 +34,7 @@
 #define FRAME_SIZE       (1024u) // Bigger than all packets for us, and than NET_MAX_PACKET with the header.
 #define THREAD_PRIORITY  (14u)   // Behind everything that the game does on the ARM7, but before its idle loop.
 #define POLL_MS          (4u)
-#define RESET_MS         (4000u) // After a soft reset the game first needs the time for itself.
+#define START_FRAMES     (240u)  // After each start the game first needs the time for itself.
 #define RETRY_MS         (5000u)
 
 #define PTR(a)           ((void*)(a))
@@ -107,6 +107,8 @@ alignas(8) static u32 g_threadStack[0x1000 / 4];
 
 static ReceiveFunc volatile g_gameReceive;
 static volatile bool g_go;       // The game has finished its startup.
+static volatile bool g_created;  // The thread is waiting for its start.
+static u32 g_bootFrames;
 static volatile bool g_linked;
 static volatile u32 g_linkCount; // Connections that we have to ask for a new address in.
 static u32 g_slot;
@@ -339,22 +341,27 @@ static bool stayConnected(void)
 	if(isLinked()) return true;
 
 	// The game may be connecting at the moment. Then it's done when we get the lock.
+	g_officialStatus.phase = PHASE_LOCK;
 	lock();
 	if(!isLinked())
 	{
 		g_linked = false;
 		g_officialStatus.tries++;
+		g_officialStatus.phase = PHASE_OPEN;
 		if(openChip() == 0)
 		{
 			g_officialStatus.openErrors++;
+			g_officialStatus.phase = PHASE_STOP;
 			CALL(void (*)(void), B_STOP)(); // Start over.
 		}
 		else
 		{
+			g_officialStatus.phase = PHASE_SCAN;
 			const s32 num = scan();
 			g_officialStatus.networks = num;
 			for(u32 i = 0; i < NUM_SLOTS && num >= 0; i++) // Returns immediately for empty slots.
 			{
+				g_officialStatus.phase = PHASE_SLOT_0 + i;
 				if(CALL(u32 (*)(u32, void*), B_CONNECT)(i, NULL) == 0) continue;
 				setLinked(i, 1);
 				break;
@@ -368,6 +375,7 @@ static bool stayConnected(void)
 
 static void sendAll(void)
 {
+	g_officialStatus.phase = PHASE_SEND;
 	while(g_tx.out != g_tx.in)
 	{
 		const u32 i = g_tx.out % RING_SIZE;
@@ -389,13 +397,15 @@ static void threadStep(void)
 			ms = RETRY_MS;
 		}
 	}
-	g_officialStatus.link = linkState();
+	g_officialStatus.link  = linkState();
+	g_officialStatus.phase = PHASE_SLEEP;
+	g_officialStatus.steps++;
 	g_os.sleep(ms);
 }
 
 __attribute__((target("arm"), noreturn)) static void threadMain(void *const arg)
 {
-	if(arg != NULL) g_os.sleep(RESET_MS);
+	(void)arg;
 	while(true) threadStep();
 }
 
@@ -410,10 +420,26 @@ static void boot(void)
 	CALL(void (*)(void), B_INIT)();
 
 	memset(&g_threadData, 0, sizeof(g_threadData));
-	void *const again = (void*)(g_officialStatus.boots++);
-	g_os.createThread(&g_threadData, threadMain, again, (u8*)g_threadStack + sizeof(g_threadStack), sizeof(g_threadStack),
+	g_officialStatus.boots++;
+	g_os.createThread(&g_threadData, threadMain, NULL, (u8*)g_threadStack + sizeof(g_threadStack), sizeof(g_threadStack),
 	                  THREAD_PRIORITY);
+	// Not started here: The game hasn't set up its alarms yet, so the first sleep would never end.
+	g_bootFrames = 0;
+	g_created    = true;
+}
+
+void officialVblank(void)
+{
+	if(!g_created || ++g_bootFrames < START_FRAMES) return;
+	g_created = false;
 	g_os.wakeThread(&g_threadData);
+}
+
+u32 officialSummary(void)
+{
+	const OfficialStatus *const s = &g_officialStatus;
+	return (s->steps & 0xFF) | (s->phase & 0xF)<<8 | (s->link & 7)<<12 | (s->boots & 1)<<15
+	       | (s->tries & 0xF)<<16 | (s->openErrors & 0xF)<<20 | (u32)(s->networks & 0x1F)<<24 | (g_go ? BIT(31) : 0);
 }
 
 // ---- Changing the binary before the game starts ----
