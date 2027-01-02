@@ -326,13 +326,12 @@ static void lostConnection(void)
 
 static void updateMenuStatus(void)
 {
-	u32 ip = officialSummary(), status = 0; // The menu shows it if there is no address.
+	u32 ip = 0, status = 0;
 	if(g_hostStatus.state == CONNECTING)   status = 1;
 	else if(g_hostStatus.state == OFF)     status = 3;
 	else if(g_hostStatus.state == RUNNING)
 	{
 		status = 2;
-		ip     = 0;
 		for(u32 i = 0; i < 4; i++) ip |= (u32)g_shared.ip[i]<<(i * 8);
 	}
 	g_config.menu->status[0] = (ip & 0xFFFF)<<8;

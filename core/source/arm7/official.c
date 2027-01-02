@@ -457,13 +457,6 @@ void officialVblank(void)
 	g_os.wakeThread(&g_threadData);
 }
 
-u32 officialSummary(void)
-{
-	const OfficialStatus *const s = &g_officialStatus;
-	return (s->steps & 0xFF) | (s->phase & 0xF)<<8 | (s->link & 7)<<12 | (s->boots & 1)<<15
-	       | (s->tries & 0xF)<<16 | (s->openErrors & 0xF)<<20 | (u32)(s->networks & 0x1F)<<24 | (g_go ? BIT(31) : 0);
-}
-
 // ---- Changing the binary before the game starts ----
 
 static u32 branch(const u32 from, const u32 to)

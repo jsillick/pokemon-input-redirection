@@ -36,7 +36,4 @@ bool officialPatch(void);
 // Call in each VBlank. Starts our thread.
 void officialVblank(void);
 
-// The state in 32 bits for the in-game menu while there is no connection, the bits are in official.c.
-u32 officialSummary(void);
-
 const u8* officialMac(void); // In host.c.

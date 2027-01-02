@@ -188,7 +188,6 @@ def test(elf, path):
 	for i in range(3): m.w32(shared + 64 + i * 68 + 64, 4) # ssidSize
 	m.call('run', 64); m.call('run', 64)
 	m.fail = {'open'}; assert m.thread() == 5000 and m.names() == ['OPEN', 'CHIP_STOP']
-	s = m.call('officialSummary'); assert (s & 0xFF, s >> 8 & 15, s >> 16 & 15, s >> 20 & 15, s >> 31) == (3, 1, 1, 1, 1), hex(s)
 	m.fail = {'connect'}; assert m.thread() == 5000 and m.names() == ['OPEN', 'SET_RX', 'SCAN', 'CONNECT', 'CONNECT', 'CONNECT']
 	m.fail = set(); assert m.thread() == 4 and m.names() == ['OPEN', 'SET_RX', 'SCAN', 'CONNECT', 'CONNECT']
 	frames(m, 10)
