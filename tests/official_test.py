@@ -152,10 +152,29 @@ def dhcp(m): # Answers what was sent.
 		if frame[12:14] != b'\x08\0' or frame[36:38] != b'\0\x43': continue
 		kind = frame[42 + 240 + 2]
 		body = b'\x02\x01\x06\0' + frame[46:50] + bytes(8) + IP + bytes(8) + MAC + bytes(202) + b'\x63\x82\x53\x63'
-		body += bytes([53, 1, {1: 2, 3: 5}[kind], 54, 4, 10, 0, 0, 1, 51, 4, 0, 0, 14, 16, 255])
+		body += bytes([53, 1, {1: 2, 3: 5}[kind], 54, 4, 10, 0, 0, 1, 51, 4, 0, 0, 14, 16, 1, 4, 255, 0, 0, 0, 3, 4, 10, 0, 0, 2, 6, 8, 1, 1, 1, 1, 8, 8, 8, 8, 255])
 		m.sent.clear()
 		m.receive(udp(bytes([10, 0, 0, 1]), b'\xff' * 4, 67, 68, body, b'\xff' * 6))
 		return
+
+def game_dhcp(kind, options=b'', client=bytes(4)): # What the game sends.
+	body = b'\x01\x01\x06\0\x12\x34\x56\x78' + bytes(4) + client + bytes(12) + MAC + bytes(202) + b'\x63\x82\x53\x63'
+	frame = udp(client, b'\xff' * 4, 68, 67, body + bytes([53, 1, kind]) + options + b'\xff', b'\xff' * 6)
+	return frame[:6] + MAC + frame[12:]
+
+def ask(m, frame): # Returns what the game gets from us.
+	m.uc.mem_write(0x02628DDC, frame)
+	m.names()
+	assert m.site(0x02602C00, 0x02628DDC, len(frame)) == 1 and m.names() == []
+	m.thread()
+	got = [c for c in m.calls if c[0] == 'game']
+	if not got: return None
+	answer = bytes(m.uc.mem_read(got[0][1], got[0][2]))
+	assert answer[:14] == b'\xff' * 6 + PEER + b'\x08\0' and answer[34:38] == b'\0\x43\0\x44' and answer[46:50] == b'\x12\x34\x56\x78'
+	assert csum(answer[14:34]) == 0 and csum(answer[26:34] + b'\0\x11' + answer[38:40] + answer[34:]) == 0
+	options, i = {}, 42 + 240
+	while answer[i] != 255: options[answer[i]] = answer[i + 2:i + 2 + answer[i + 1]]; i += 2 + answer[i + 1]
+	return answer[58:62], options
 
 def frames(m, num):
 	for _ in range(num):
@@ -221,6 +240,13 @@ def test(elf, path):
 	assert m.site(0x02602C00, 0x02628DDC, 100) == 1 and m.site(0x02602F80, 0x02628DDC, 42) == 1
 	assert m.sent == [bytes(range(100)), bytes(range(42))] and m.names() == ['SEND', 'SEND']
 	m.sent.clear()
+	# The game asks for an address and gets ours. The router doesn't notice anything.
+	lease = {54: bytes([10, 0, 0, 1]), 51: b'\0\x01\x51\x80', 1: bytes([255, 0, 0, 0]), 3: bytes([10, 0, 0, 2]), 6: bytes([1] * 4 + [8] * 4)}
+	assert ask(m, game_dhcp(1)) == (IP, {53: b'\x02', **lease})
+	assert ask(m, game_dhcp(3, b'\x32\x04' + IP)) == (IP, {53: b'\x05', **lease}) == ask(m, game_dhcp(3, client=IP))
+	assert ask(m, game_dhcp(3, b'\x32\x04' + bytes([10, 0, 0, 8]))) == (bytes(4), {53: b'\x06', 54: lease[54]})
+	assert ask(m, game_dhcp(7, client=IP)) is None and ask(m, game_dhcp(1)[:200]) is None # It gives it back. Broken.
+	m.names(); assert m.sent == []
 	# Everything but remote input goes to the game, which keeps working meanwhile.
 	tcp = bytearray(pad); tcp[23] = 6
 	m.receive(bytes(tcp)); assert m.calls == [('game', 0x02710000, len(snap(tcp)), 40, m.calls[0][4])]; m.calls.clear()
@@ -242,6 +268,9 @@ def test(elf, path):
 	m.w32(sp, 0x0270000C)
 	assert m.site(0x026027CC, 0, lst, 1, 0x02700008, sp=sp) == 1 and m.names() == ['DISCONNECT', 'JOIN']
 	assert m.r32(0x02700008) & 0xFFFF == 5
+	m.uc.mem_write(0x02628DDC, game_dhcp(1)); m.sent.clear() # We have no address there yet.
+	assert m.site(0x02602C00, 0x02628DDC, len(game_dhcp(1))) == 1 and m.names() == ['SEND']
+	m.sent.clear()
 	frames(m, 90); m.call('wifiGetIp'); assert m.uc.reg_read(UC_ARM_REG_R0)
 	m.site(0x02601C04)
 

@@ -45,6 +45,7 @@ router for it. To ask for the same one in games, turn the console off and on, lo
 
 Good to know:
 
+- The game gets the same address as remote input when it goes online, so the address in your app stays valid.
 - **HOME** must be pressed twice on the remote. It goes to the HOME Menu, and **POWER** closes the game. Progress that isn't
   saved is lost.
 - The remote can't control nds-bootstrap's in-game menu.

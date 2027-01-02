@@ -8,6 +8,7 @@
      - A thread of ours in the game's system connects with the binary's functions and sends our packets.
      - The binary calls our functions instead of the ones of its driver. If the game wants to connect to the network that
        we already use, it is told that this has worked. If it disconnects, nothing happens.
+     - If it asks the network for an address, we answer with ours. So the console keeps one address everywhere.
      - We see every received packet first. Remote input is for us, and everything else goes to the game, too.
     The rest of this program runs in interrupts like always and only exchanges packets with the thread.
 
@@ -109,6 +110,8 @@ static ReceiveFunc volatile g_gameReceive;
 static volatile bool g_go;       // The game has finished its startup.
 static volatile bool g_created;  // The thread is waiting for its start.
 static u32 g_bootFrames;
+static volatile bool g_hasAnswer; // For the game, in g_answer. Our thread delivers it, after the game's thread is done sending.
+alignas(4) static u8 g_answer[ETH_HEADER + NET_DHCP_ANSWER];
 static volatile bool g_linked;
 static volatile u32 g_linkCount; // Connections that we have to ask for a new address in.
 static u32 g_slot;
@@ -352,6 +355,20 @@ static u32 sendFrame(const u8 *const frame, const u32 size)
 static u32 gameSend(const u8 *const frame, const u32 size)
 {
 	g_officialStatus.fromGame++;
+	if(size > ETH_HEADER && getBe16(&frame[12]) == ETH_TYPE_IPV4 && g_running && g_runningLink == g_linkCount)
+	{
+		g_hasAnswer = false;
+		const s32 answer = netAnswerDhcp(&frame[ETH_HEADER], size - ETH_HEADER, &g_answer[ETH_HEADER], &g_answer[6]);
+		if(answer > 0)
+		{
+			memset(g_answer, 0xFF, 6);
+			g_answer[12] = ETH_TYPE_IPV4>>8;
+			g_answer[13] = ETH_TYPE_IPV4 & 0xFFu;
+			g_officialStatus.gameDhcp++;
+			g_hasAnswer = true;
+		}
+		if(answer >= 0) return 1;
+	}
 	return sendFrame(frame, size);
 }
 
@@ -412,6 +429,12 @@ static void threadStep(void)
 	u32 ms = POLL_MS;
 	if(g_go)
 	{
+		if(g_hasAnswer)
+		{
+			g_hasAnswer = false;
+			const ReceiveFunc game = g_gameReceive;
+			if(game != NULL) game(g_answer, sizeof(g_answer), 40);
+		}
 		if(stayConnected()) sendAll();
 		else
 		{
@@ -437,6 +460,7 @@ static void boot(void)
 {
 	g_linked = false;
 	g_gameReceive = NULL;
+	g_hasAnswer = false;
 	g_tx.out = g_tx.in;
 	g_os.initMutex(&g_mutex);
 	CALL(void (*)(void), B_INIT)();

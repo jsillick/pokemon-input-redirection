@@ -17,6 +17,7 @@
  */
 
 #include <string.h>
+#include <stddef.h>
 #include "types.h"
 #include "wifi/net.h"
 
@@ -43,6 +44,9 @@
 #define DHCP_NAK            (6u)
 
 #define OPT_PAD             (0u)
+#define OPT_SUBNET_MASK     (1u)
+#define OPT_ROUTER          (3u)
+#define OPT_DNS             (6u)
 #define OPT_HOST_NAME       (12u)
 #define OPT_REQUESTED_IP    (50u)
 #define OPT_LEASE_TIME      (51u)
@@ -59,6 +63,7 @@
 #define LINK_RETRY_MS       (1000u)
 #define LINK_TRIES          (5u)
 #define MIN_LEASE_SECONDS   (60u)
+#define GAME_LEASE_SECONDS  (86400u) // We renew ours ourselves.
 #define MAX_LEASE_SECONDS   (86400u) // We just renew more often with longer ones.
 
 // All big endian.
@@ -153,6 +158,13 @@ static struct
 	u32 tries;
 	u32 leaseLeft;  // Ms.
 	u32 leaseMs;
+
+	// From the server, for the game.
+	u8 serverMac[6];
+	u8 mask[4];
+	u8 router[4];
+	u8 dns[8];
+	u8 dnsSize;
 
 	// Nobody tells us if the AP has forgotten us, for example while the console was paused. So ask the DHCP server for
 	// its MAC address if it's quiet. Not all networks have it in reach. Only trust this if it answered before.
@@ -350,7 +362,7 @@ const u8* netGetIp(void)
 	return (g_net.state >= STATE_BOUND ? g_net.ip : NULL);
 }
 
-static void handleDhcp(const u8 *const data, const u32 size)
+static void handleDhcp(const u8 srcMac[6], const u8 *const data, const u32 size)
 {
 	const Dhcp *const dhcp = (const Dhcp*)data;
 	if(size < sizeof(Dhcp) || dhcp->operation != 2 || getBe32(dhcp->id) != g_net.dhcpId ||
@@ -358,7 +370,8 @@ static void handleDhcp(const u8 *const data, const u32 size)
 
 	u8 type = 0;
 	u32 lease = 3600;
-	const u8 *serverId = NULL;
+	const u8 *serverId = NULL, *mask = NULL, *router = NULL, *dns = NULL;
+	u32 dnsSize = 0;
 	const u8 *const end = data + size;
 	const u8 *opt = dhcp->options;
 	while(opt < end && *opt != OPT_END)
@@ -374,6 +387,13 @@ static void handleDhcp(const u8 *const data, const u32 size)
 		if(opt[0] == OPT_MESSAGE_TYPE && opt[1] == 1)    type     = *value;
 		else if(opt[0] == OPT_LEASE_TIME && opt[1] == 4) lease    = getBe32(value);
 		else if(opt[0] == OPT_SERVER_ID && opt[1] == 4)  serverId = value;
+		else if(opt[0] == OPT_SUBNET_MASK && opt[1] == 4) mask   = value;
+		else if(opt[0] == OPT_ROUTER && opt[1] >= 4)      router = value;
+		else if(opt[0] == OPT_DNS && opt[1] >= 4)
+		{
+			dns     = value;
+			dnsSize = (opt[1] >= 8 ? 8 : 4);
+		}
 		opt += 2 + opt[1];
 	}
 
@@ -394,6 +414,11 @@ static void handleDhcp(const u8 *const data, const u32 size)
 		if(lease < MIN_LEASE_SECONDS) lease = MIN_LEASE_SECONDS;
 		if(lease > MAX_LEASE_SECONDS) lease = MAX_LEASE_SECONDS;
 		memcpy(g_net.ip, dhcp->yourIp, 4);
+		memcpy(g_net.serverMac, srcMac, 6);
+		if(mask != NULL)   memcpy(g_net.mask, mask, 4);
+		if(router != NULL) memcpy(g_net.router, router, 4);
+		if(dns != NULL)    memcpy(g_net.dns, dns, dnsSize);
+		if(dns != NULL)    g_net.dnsSize = dnsSize;
 		g_net.state     = STATE_BOUND;
 		g_net.leaseMs   = lease * 1000;
 		g_net.leaseLeft = g_net.leaseMs;
@@ -439,7 +464,7 @@ static void handlePing(const u8 srcMac[6], const Ip *const ip, const u8 *const d
 	sendIp(srcMac, g_net.ip, ip->src, IP_PROTO_ICMP, packet, size);
 }
 
-static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, const bool forUs)
+static void handleUdp(const u8 srcMac[6], const Ip *const ip, const u8 *const data, const u32 size, const bool forUs)
 {
 	const Udp *const udp = (const Udp*)data;
 	if(size < sizeof(Udp)) return;
@@ -454,7 +479,7 @@ static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, 
 	// We don't have an address yet while using DHCP so it's handled separately.
 	if(port == DHCP_CLIENT_PORT)
 	{
-		if(getBe16(udp->srcPort) == DHCP_SERVER_PORT) handleDhcp(data + sizeof(Udp), udpSize - sizeof(Udp));
+		if(getBe16(udp->srcPort) == DHCP_SERVER_PORT) handleDhcp(srcMac, data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
 	else if(forUs)
 	{
@@ -476,8 +501,92 @@ static void handleIp(const u8 srcMac[6], const u8 *const data, const u32 size)
 	const u8 *const contents = data + headerSize;
 	const u32 contentsSize = fullSize - headerSize;
 	const bool forUs = netGetIp() != NULL && memcmp(ip->dst, g_net.ip, 4) == 0;
-	if(ip->protocol == IP_PROTO_UDP)                handleUdp(ip, contents, contentsSize, forUs);
+	if(ip->protocol == IP_PROTO_UDP)                handleUdp(srcMac, ip, contents, contentsSize, forUs);
 	else if(ip->protocol == IP_PROTO_ICMP && forUs) handlePing(srcMac, ip, contents, contentsSize);
+}
+
+// Finds an option in a request of the game. Returns NULL if it's missing or has another size.
+static const u8* findOption(const u8 *opt, const u8 *const end, const u8 type, const u8 size)
+{
+	while(opt < end && *opt != OPT_END)
+	{
+		if(*opt == OPT_PAD)
+		{
+			opt++;
+			continue;
+		}
+		if(end - opt < 2 || end - opt - 2 < opt[1]) break;
+		if(opt[0] == type) return (opt[1] == size ? opt + 2 : NULL);
+		opt += 2 + opt[1];
+	}
+
+	return NULL;
+}
+
+s32 netAnswerDhcp(const u8 *const data, const u32 size, u8 out[NET_DHCP_ANSWER], u8 srcMac[6])
+{
+	const Ip *const ip = (const Ip*)data;
+	if(size < sizeof(Ip) || ip->versionSize>>4 != 4 || ip->protocol != IP_PROTO_UDP) return -1;
+	const u32 headerSize = (ip->versionSize & 0xFu) * 4;
+	if(headerSize < sizeof(Ip) || size < headerSize + sizeof(Udp)) return -1;
+	if(getBe16(((const Udp*)(data + headerSize))->dstPort) != DHCP_SERVER_PORT || netGetIp() == NULL) return -1;
+
+	// From here on the router never sees it. Above all not that the game gives the address back.
+	const Dhcp *const dhcp = (const Dhcp*)(data + headerSize + sizeof(Udp));
+	if(size < headerSize + sizeof(Udp) + sizeof(Dhcp) || dhcp->operation != 1 || getBe32(dhcp->magic) != DHCP_MAGIC) return 0;
+	const u8 *const end  = data + size;
+	const u8 *const type = findOption(dhcp->options, end, OPT_MESSAGE_TYPE, 1);
+	if(type == NULL || (*type != DHCP_DISCOVER && *type != DHCP_REQUEST)) return 0;
+
+	u8 answer = DHCP_OFFER;
+	if(*type == DHCP_REQUEST)
+	{
+		const u8 *wanted = findOption(dhcp->options, end, OPT_REQUESTED_IP, 4);
+		if(wanted == NULL) wanted = dhcp->clientIp;
+		answer = (memcmp(wanted, g_net.ip, 4) == 0 ? DHCP_ACK : DHCP_NAK); // It starts again after this.
+	}
+
+	memset(out, 0, NET_DHCP_ANSWER);
+	Ip *const outIp     = (Ip*)out;
+	Udp *const outUdp   = (Udp*)&out[sizeof(Ip)];
+	Dhcp *const outDhcp = (Dhcp*)&out[sizeof(Ip) + sizeof(Udp)];
+	memcpy(outDhcp, dhcp, offsetof(Dhcp, seconds));
+	outDhcp->operation = 2;
+	outDhcp->hops      = 0;
+	memcpy(outDhcp->flags, dhcp->flags, 2);
+	memcpy(outDhcp->mac, dhcp->mac, 16);
+	putBe32(outDhcp->magic, DHCP_MAGIC);
+	u8 *opt = addOption(outDhcp->options, OPT_MESSAGE_TYPE, &answer, 1);
+	opt = addOption(opt, OPT_SERVER_ID, g_net.serverId, 4);
+	if(answer != DHCP_NAK)
+	{
+		u8 lease[4];
+		putBe32(lease, GAME_LEASE_SECONDS);
+		if(answer == DHCP_ACK) memcpy(outDhcp->clientIp, dhcp->clientIp, 4);
+		memcpy(outDhcp->yourIp, g_net.ip, 4);
+		opt = addOption(opt, OPT_LEASE_TIME, lease, 4);
+		if(memcmp(g_net.mask, g_noIp, 4) != 0)   opt = addOption(opt, OPT_SUBNET_MASK, g_net.mask, 4);
+		if(memcmp(g_net.router, g_noIp, 4) != 0) opt = addOption(opt, OPT_ROUTER, g_net.router, 4);
+		if(g_net.dnsSize != 0)                   opt = addOption(opt, OPT_DNS, g_net.dns, g_net.dnsSize);
+	}
+	*opt = OPT_END;
+
+	const u32 udpSize = NET_DHCP_ANSWER - sizeof(Ip);
+	outIp->versionSize = 0x45;
+	putBe16(outIp->size, NET_DHCP_ANSWER);
+	outIp->ttl      = 64;
+	outIp->protocol = IP_PROTO_UDP;
+	memcpy(outIp->src, g_net.serverId, 4);
+	memcpy(outIp->dst, g_broadcastIp, 4);
+	putBe16(outIp->checksum, finishSum(sumBytes(0, outIp, sizeof(Ip))));
+	putBe16(outUdp->srcPort, DHCP_SERVER_PORT);
+	putBe16(outUdp->dstPort, DHCP_CLIENT_PORT);
+	putBe16(outUdp->size, udpSize);
+	const u16 sum = finishSum(sumBytes(udpPseudoSum(outIp, udpSize), outUdp, udpSize));
+	putBe16(outUdp->checksum, (sum == 0 ? 0xFFFFu : sum));
+	memcpy(srcMac, g_net.serverMac, 6);
+
+	return NET_DHCP_ANSWER;
 }
 
 void netHandle(const u8 src[6], const u16 type, const u8 *const data, const u32 size)

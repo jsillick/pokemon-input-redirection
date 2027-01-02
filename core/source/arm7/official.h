@@ -26,6 +26,7 @@ typedef struct
 	u32 steps;        // Of our thread. It sleeps after each one.
 	u32 phase;        // OfficialPhase, what the thread is doing.
 	u32 frames;       // All that we got from the chip.
+	u32 gameDhcp;     // Addresses that we gave to the game.
 } OfficialStatus;
 
 extern OfficialStatus g_officialStatus;
