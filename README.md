@@ -13,7 +13,7 @@ Remote input stays on the entire time, also while the game is online.
 
 | Games | Started with | Online at the same time | Status |
 |---|---|---|---|
-| Gen 4: Diamond, Pearl, Platinum, HeartGold, SoulSilver | nds-bootstrap (`.nds` files) | Nintendo WFC over WPA2 | Buttons and touch screen work in Platinum on a New 2DS XL. The other games are untested. |
+| Gen 4: Diamond, Pearl, Platinum, HeartGold, SoulSilver | nds-bootstrap (`.nds` files) | Nintendo WFC over WPA2 | Works in Platinum on a New 2DS XL: buttons, touch screen and the GTS. The other games are untested. |
 | Gen 5: Black, White, Black 2, White 2 | nds-bootstrap (`.nds` files) | Nintendo WFC | Planned |
 | Gen 3: Ruby, Sapphire, Emerald, FireRed, LeafGreen | Luma3DS or open_agb_firm | Trades, battles and the Union Room with another console | In [pokemon-gen3-3ds-link](https://github.com/jsillick/pokemon-gen3-3ds-link#remote-input) |
 
