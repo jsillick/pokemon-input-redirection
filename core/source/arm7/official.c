@@ -25,6 +25,7 @@
 #define LINK_TIMEOUT_MS  (90000u)
 #define IP_TIMEOUT_MS    (20000u)
 #define ETH_HEADER       (14u)
+#define SNAP_HEADER      (22u)
 #define ETH_TYPE_IPV4    (0x0800u)
 #define ETH_TYPE_ARP     (0x0806u)
 #define DHCP_CLIENT_PORT (68u)
@@ -56,7 +57,6 @@
 #define B_SLOTS          (0x02625E70u) // Saved networks, 0x28 bytes each.
 #define B_IN_GAME        (0x026293E8u) // Not 0: The game gets to know when the connection is lost.
 #define B_LINK           (0x02629524u) // u16. 4 = connected
-#define B_BSSID          (0x02629540u)
 #define LINK_UP          (4u)
 
 typedef struct
@@ -164,16 +164,40 @@ static u32 getBe16(const u8 *const data)
 
 // ---- Called by the binary in threads of the game ----
 
+// Returns the size of the payload, 0 for everything that isn't for us. The chip gives us packets with a length and a SNAP
+// header. The game's own function (0x02600990) also takes them with the type in that place, so we do the same.
+static u32 getPayload(const u8 *const frame, const u32 size, const u8 **const payload, u32 *const type)
+{
+	static const u8 snap[6] = {0xAA, 0xAA, 3, 0, 0, 0};
+	if(size < ETH_HEADER) return 0;
+
+	const u32 length = getBe16(&frame[12]);
+	if(length >= 0x600)
+	{
+		*type    = length;
+		*payload = &frame[ETH_HEADER];
+		return size - ETH_HEADER;
+	}
+	if(size < SNAP_HEADER || length < 8 || memcmp(&frame[ETH_HEADER], snap, sizeof(snap)) != 0) return 0;
+
+	*type    = getBe16(&frame[20]);
+	*payload = &frame[SNAP_HEADER];
+	const u32 max = size - SNAP_HEADER;
+	return (length - 8 < max ? length - 8 : max);
+}
+
 static void receive(const u8 *const frame, const u32 size, const s32 signal)
 {
 	bool gameToo = true;
-	if(size >= ETH_HEADER + 20)
+	u32 type = 0;
+	const u8 *ip = NULL;
+	const u32 ipSize = getPayload(frame, size, &ip, &type);
+	g_officialStatus.frames++;
+	if(ipSize >= 20)
 	{
-		const u32 type = getBe16(&frame[12]);
-		const u8 *const ip = &frame[ETH_HEADER];
 		const u32 headerSize = (ip[0] & 0xFu) * 4;
 		bool mine = type == ETH_TYPE_ARP;
-		if(type == ETH_TYPE_IPV4 && ip[9] == 17 && size >= ETH_HEADER + headerSize + 8) // UDP.
+		if(type == ETH_TYPE_IPV4 && ip[9] == 17 && ipSize >= headerSize + 8) // UDP.
 		{
 			const u32 port = getBe16(&ip[headerSize + 2]);
 			if(port == INPUT_REDIRECTION_PORT)
@@ -185,8 +209,12 @@ static void receive(const u8 *const frame, const u32 size, const s32 signal)
 		}
 		if(mine)
 		{
-			if(ringPut(&g_rx, frame, frame + ETH_HEADER, size - ETH_HEADER)) g_officialStatus.received++;
-			else                                                             g_officialStatus.dropped++;
+			u8 header[ETH_HEADER];
+			memcpy(header, frame, 12);
+			header[12] = type>>8;
+			header[13] = type;
+			if(ringPut(&g_rx, header, ip, ipSize)) g_officialStatus.received++;
+			else                                   g_officialStatus.dropped++;
 		}
 	}
 
@@ -242,19 +270,13 @@ static s32 gameScan(Ap *const list, const u32 max)
 	if(isLinked())
 	{
 		// Scanning would interrupt the connection, and the game only needs the network that we use.
-		const u8 *const bssid = (const u8*)PTR(B_BSSID);
-		for(s32 i = 0; i < g_numAps; i++)
+		const Slot *const slot = (const Slot*)PTR(B_SLOTS + g_slot * sizeof(Slot));
+		const u32 ssidSize = slot->ssidSize;
+		for(s32 i = 0; i < g_numAps && ssidSize <= 32; i++) // Not found if it's hidden.
 		{
-			if(memcmp(g_aps[i].bssid, bssid, 6) != 0) continue;
+			if(g_aps[i].ssidSize != ssidSize || memcmp(g_aps[i].ssid, slot->ssid, ssidSize) != 0) continue;
 
-			const Slot *const slot = (const Slot*)PTR(B_SLOTS + g_slot * sizeof(Slot));
 			list[0] = g_aps[i];
-			if(slot->ssidSize <= 32) // A hidden network has no name in the list.
-			{
-				memset(list[0].ssid, 0, 32);
-				memcpy(list[0].ssid, slot->ssid, slot->ssidSize);
-				list[0].ssidSize = slot->ssidSize;
-			}
 			num = 1;
 			break;
 		}

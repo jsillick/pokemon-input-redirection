@@ -23,6 +23,9 @@ def csum(data):
 	while s >> 16: s = (s & 0xFFFF) + (s >> 16)
 	return ~s & 0xFFFF
 
+def snap(frame): # The format that the chip gives us, with some padding.
+	return frame[:12] + struct.pack('>H', len(frame) - 14 + 8) + b'\xaa\xaa\x03\0\0\0' + frame[12:] + bytes(5)
+
 def udp(src, dst, sport, dport, data, mac=MAC):
 	u = struct.pack('>4H', sport, dport, 8 + len(data), 0) + data
 	h = struct.pack('>BBHHHBBH', 0x45, 0, 20 + len(u), 1, 0, 64, 17, 0) + src + dst
@@ -81,8 +84,8 @@ class Machine:
 		elif name == 'SCAN':
 			if 'scan' in self.fail: res = 0xFFFFFFFF
 			else:
-				for i, mac in enumerate((PEER, AP)):
-					uc.mem_write(arg[0] + i * 0x30, mac + bytes([1, 0, 9, 0, 0, 0, 0, 0, 3, 0]) + bytes(32))
+				for i, (mac, name) in enumerate(((PEER, b'xyz'), (AP, b'abc'))):
+					uc.mem_write(arg[0] + i * 0x30, mac + bytes([1, 0, 9, 0, 0, 0, 0, 0, 3, 3]) + name + bytes(29))
 				res = 2
 		elif name == 'CONNECT':
 			res = int(arg[0] == 1 and 'connect' not in self.fail)
@@ -103,7 +106,6 @@ class Machine:
 
 	def link(self, up):
 		self.uc.mem_write(0x02629524, struct.pack('<H', 4 if up else 3))
-		if up: self.uc.mem_write(0x02629540, AP)
 
 	def start(self, pc, until, *args, sp=0x0DFC0000):
 		uc = self.uc
@@ -136,7 +138,8 @@ class Machine:
 		self.saved = {r: uc.reg_read(r) for r in keep}
 		uc.emu_stop()
 		return self.calls[-1][1]
-	def receive(self, frame):
+	def receive(self, frame, ethernet=False):
+		if not ethernet: frame = snap(frame)
 		self.uc.mem_write(0x02710000, frame)
 		self.start(self.r32(0x026293F4), STOP, 0x02710000, len(frame), 40)
 	def names(self):
@@ -196,8 +199,9 @@ def test(elf, path):
 	pad = udp(PEER[:4], IP, 1234, 4950, struct.pack('<5I', 0xFFE, 0x02000000, 0x7FF7FF, 0x80800081, 0))
 	frames(m, 1)
 	m.receive(pad); frames(m, 1)
+	m.receive(pad, True); frames(m, 1); m.receive(snap(pad)[:21], True); m.receive(pad[:13], True)
 	packets = m.call('inputRedirectionGetPackets')
-	assert packets == 1 and m.call('inputRedirectionGetPressed') == 1
+	assert packets == 2 and m.call('inputRedirectionGetPressed') == 1
 
 	# The game goes online in the same connection.
 	m.names()
@@ -220,19 +224,19 @@ def test(elf, path):
 	m.sent.clear()
 	# Everything but remote input goes to the game, which keeps working meanwhile.
 	tcp = bytearray(pad); tcp[23] = 6
-	m.receive(bytes(tcp)); assert m.calls == [('game', 0x02710000, len(tcp), 40, m.calls[0][4])]; m.calls.clear()
+	m.receive(bytes(tcp)); assert m.calls == [('game', 0x02710000, len(snap(tcp)), 40, m.calls[0][4])]; m.calls.clear()
 	m.receive(pad); assert m.names() == []
 	arp = b'\xff' * 6 + PEER + bytes.fromhex('08060001080006040001') + PEER + bytes([10, 0, 0, 9]) + bytes(6) + IP
 	m.receive(arp); assert m.names() == ['game']
 	frames(m, 2)
-	assert m.call('inputRedirectionGetPackets') == 2
+	assert m.call('inputRedirectionGetPackets') == 3
 	assert [f[20:22] for f in m.sent if f[12:14] == b'\x08\x06' and f[:6] == PEER] == [b'\0\x02'] # Our answer.
 
 	# It leaves. We stay.
 	m.names()
 	m.site(0x02601C04); m.site(0x02601C54, 1); m.site(0x02601C5C, 0)
 	assert m.r32(0x026293E8) == 0 and m.names() == []
-	m.receive(pad); frames(m, 1); assert m.call('inputRedirectionGetPackets') == 3
+	m.receive(pad); frames(m, 1); assert m.call('inputRedirectionGetPackets') == 4
 	m.names()
 
 	# Another network of the game. We follow and ask for an address there.
